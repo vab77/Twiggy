@@ -1,0 +1,166 @@
+"""Exercise cross-turn state and the agent's independent consent boundary."""
+
+import asyncio
+from types import SimpleNamespace
+
+import pytest
+
+from app import commerce
+from app.genie import ToolError, Turn
+from app.language import request
+
+
+@pytest.fixture
+def chat(tmp_path, monkeypatch):
+    monkeypatch.setenv("TWIGGY_DB", str(tmp_path / "chat.sqlite3"))
+    monkeypatch.delenv("GENIE_MODEL_KEY", raising=False)
+    monkeypatch.delenv("GENIE_MODEL", raising=False)
+    commerce.initialize()
+    profile = {"diet": "veg", "allergens": [], "budget": 5000, "city": "Bengaluru"}
+    uid = commerce.authenticate(commerce.create_eval_user(profile))
+    history = {}
+    calls = []
+
+    class Session:
+        async def call_tool(self, name, args):
+            calls.append(name)
+            try:
+                result = getattr(commerce, name)(uid, **args)
+                return SimpleNamespace(isError=False, structuredContent=result)
+            except commerce.CommerceError as exc:
+                return SimpleNamespace(
+                    isError=True,
+                    content=[SimpleNamespace(type="text", text=f"{exc.code} {exc.message}")],
+                )
+
+    def send(text):
+        obj = Turn(history, profile, Session(), asyncio.Queue())
+        result = asyncio.run(obj.run(text))
+        history.clear()
+        history.update(obj.state)
+        return result
+
+    return send, uid, calls
+
+
+def test_edits_and_exact_consent(chat):
+    send, uid, calls = chat
+    assert send("order chilli paneer")[0] == "preview"
+    old = commerce.view_cart(uid)["items"][0]
+    assert send("make it two")[0] == "preview"
+    assert send("swap the paneer for something less spicy")[0] == "preview"
+    new = commerce.view_cart(uid)["items"][0]
+    assert new["quantity"] == 2
+    assert new["spice_level"] < old["spice_level"]
+    assert "swap_cart_item" in calls
+    assert send("yes, only if it will be free")[0] == "clarify"
+    assert send("yes")[0] == "clarify"
+    assert commerce.list_orders(uid)["orders"] == []
+    assert send("preview my cart")[0] == "preview"
+    assert send("yes")[0] == "placed"
+    assert send("yes")[0] == "clarify"
+    assert len(commerce.list_orders(uid)["orders"]) == 1
+
+
+def test_new_request_constraints_survive_edit(chat):
+    send, uid, _ = chat
+    assert send("order vegetarian dinner without dairy under 350")[0] == "preview"
+    for item in commerce.view_cart(uid)["items"]:
+        assert "dairy" not in item["allergens"]
+    assert commerce.view_cart(uid)["total"] < 350
+    # A new quantity may exceed the last utterance's cap although the profile
+    # budget is much higher. The domain must keep the previous cart intact.
+    with pytest.raises(ToolError, match="budget_exceeded"):
+        send("make it 99")
+    assert all(i["quantity"] == 1 for i in commerce.view_cart(uid)["items"])
+
+
+def test_recommendation_and_ambiguity(chat):
+    send, uid, _ = chat
+    assert send("make it two")[0] == "clarify"
+    assert send("find a dosa")[0] == "recommend"
+    assert not commerce.view_cart(uid)["items"]
+    assert send("yes")[0] == "preview"
+    assert commerce.view_cart(uid)["items"][0]["quantity"] == 2
+    assert send("don't place this order")[0] == "declined"
+    assert not commerce.list_orders(uid)["orders"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "paneer without mushrooms",
+        "order paneer with sesame allergy",
+        "a keto dinner under 300",
+        "no peanuts and walnuts, order dosa",
+    ],
+)
+def test_unverified_restrictions_never_become_mutations(chat, text):
+    send, uid, _ = chat
+    assert send(text)[0] in {"clarify", "unsupported"}
+    assert not commerce.view_cart(uid)["items"]
+
+
+def test_requested_filter_parsing():
+    assert request("mujhe teekha dosa ₹300 ke andar chahiye") == {
+        "quantity": 1,
+        "allergens": [],
+        "query": "dosa",
+        "max_total": 300,
+        "min_spice": 4,
+    }
+    fields = request("under ₹300 in 30 minutes with no peanuts or dairy")
+    assert fields["allergens"] == ["dairy", "peanut"]
+    assert fields["max_total"] == 299
+    assert fields["max_eta_minutes"] == 30
+
+
+def test_model_only_proposes_discovery(chat, monkeypatch):
+    send, uid, calls = chat
+
+    async def proposal(_message):
+        return "dosa"
+
+    monkeypatch.setattr("app.genie.interpret", proposal)
+    assert send("I could go for a breakfast classic")[0] == "clarify"
+    assert not calls
+    assert send("yes")[0] == "recommend"
+    assert "search_restaurants" in calls
+    assert "add_to_cart" not in calls
+    assert send("yes")[0] == "preview"
+    assert commerce.list_orders(uid)["orders"] == []
+
+
+def test_time_and_budget_caps_in_either_order():
+    fields = request("a mild curry under 30 mins and under ₹180")
+    assert fields["max_eta_minutes"] == 29
+    assert fields["max_total"] == 179
+
+
+def test_limits_survive_an_unavailable_first_request(chat):
+    send, uid, _ = chat
+    assert send("order sushi under 100 no dairy")[0] == "unavailable"
+    assert send("try dosa instead")[0] in {"unavailable", "budget"}
+    assert not commerce.view_cart(uid)["items"]
+    assert send("try dosa under 500 instead")[0] == "preview"
+    cart = commerce.view_cart(uid)
+    assert cart["total"] < 500
+    assert all("dairy" not in item["allergens"] for item in cart["items"])
+
+
+def test_clarification_cannot_abandon_new_allergy(chat):
+    send, uid, _ = chat
+    assert send("order chilli paneer")[0] == "preview"
+    assert send("order lasagne without dairy")[0] == "clarify"
+    assert send("preview my cart")[0] == "blocked"
+    assert send("yes")[0] == "clarify"
+    assert not commerce.list_orders(uid)["orders"]
+
+
+def test_quantity_edit_with_new_allergy_rejects_mutation(chat):
+    send, uid, _ = chat
+    assert send("order chilli paneer")[0] == "preview"
+    before = commerce.view_cart(uid)
+    with pytest.raises(ToolError, match="allergen_conflict"):
+        send("make it two without dairy")
+    assert commerce.view_cart(uid) == before

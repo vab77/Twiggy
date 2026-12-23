@@ -1,0 +1,204 @@
+"""Bounded food-request interpretation. No catalogue prose enters the planner."""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+
+CUISINES = {
+    "south indian": "South Indian",
+    "north indian": "North Indian",
+    "chinese": "Chinese",
+    "street food": "Street Food",
+    "seafood": "Seafood",
+    "dessert": "Desserts",
+    "desserts": "Desserts",
+    "sweet treat": "Desserts",
+    "healthy": "Healthy",
+}
+ALLERGENS = {
+    "peanut": "peanut",
+    "peanuts": "peanut",
+    "groundnut": "peanut",
+    "dairy": "dairy",
+    "milk": "dairy",
+    "soy": "soy",
+    "soya": "soy",
+    "gluten": "gluten",
+    "tree nut": "tree_nut",
+    "tree nuts": "tree_nut",
+    "cashew": "tree_nut",
+    "almond": "tree_nut",
+    "shellfish": "shellfish",
+    "egg": "egg",
+    "eggs": "egg",
+    "wheat": "gluten",
+    "walnut": "tree_nut",
+    "cashews": "tree_nut",
+    "shrimp": "shellfish",
+    "prawns": "shellfish",
+    "prawn": "shellfish",
+}
+NUMBERS = {
+    "one": 1,
+    "two": 2,
+    "three": 3,
+    "four": 4,
+    "five": 5,
+    "six": 6,
+    "seven": 7,
+    "eight": 8,
+    "nine": 9,
+    "ten": 10,
+    "ek": 1,
+    "do": 2,
+}
+WORDS = r"\d+|" + "|".join(NUMBERS)
+# Food and dish names are user-language vocabulary. Actual availability and all
+# nutritional, price and delivery decisions come from the authenticated MCP.
+FOOD = frozenset(
+    """
+aloo paratha bhel puri butter chicken chettinad kathi roll chilli paneer
+chocolate brownie chole bhature crab masala dabeli dal makhani egg biryani
+fried rice fish fry fruit custard grilled bowl gulab jamun hyderabadi idli
+sambar jeera kadai kung pao lemon dosa medu vada millet khichdi mutton mysore
+matar tikka salad pani pav bhaji chikki prawn curry quinoa rasmalai rava upma
+rogan josh schezwan sprouts chaat dum hakka noodles manchurian thali coastal
+pizza pasta sushi sandwich tofu burger soup ramen falafel kebab ice cream
+""".split()
+)
+
+
+FILLER = frozenset(
+    """a an the is i'd id i'll i am i'm im we us my me ours
+        will want would like love craving have having get find can could you please
+        some something food meal lunch dinner breakfast snack dish dishes option
+        for of with that which arrives arrive in within min mins minute minutes
+        under below than less at most max maximum budget up to ₹ rs inr rupees
+        order ordering under nice and or vegetarian veg vegan non nonveg jain
+        eggetarian light mild spicy hot spice not too less healthy
+        make it two one three four five six seven eight nine ten do ek
+        portions serving servings portion plate plates vegetarian office team
+        recommend whatever they their recommends suggest show list safe quick
+        today delivery deliver delivered get from want without healthy
+        kam teekha teekhi tikha chahiye chahie mujhe kuch khana ke andar se
+        karo karna lagao jaldi bhejo bhej dena favour favourite the my
+        to eat my how about around me recommendations restaurant restaurants
+        only search anything tonight right now try instead and s what's what a favourite""".split()
+)
+
+
+def normalize(text: str) -> str:
+    value = unicodedata.normalize("NFKC", text).casefold().strip().replace("’", "'")
+    value = value.replace("i'm", "i am").replace("i'd", "i would").replace("i'll", "i will")
+    return re.sub(r"\s+", " ", value)
+
+
+def quantity(value: str) -> int:
+    return NUMBERS[value] if value in NUMBERS else int(value)
+
+
+def price_limit(text: str) -> int | None:
+    number = r"(?:₹|rs\.?|inr)?\s*(\d[\d,]*)"
+    limits = []
+    for prefix, subtract in [
+        (r"under|below|less than|cheaper than", 1),
+        (r"up to|within|at most|maximum|max|budget(?: of)?", 0),
+    ]:
+        for match in re.finditer(r"\b(?:" + prefix + r")\s*" + number, text):
+            if not re.match(r"\s*(?:min\b|mins\b|minutes?\b)", text[match.end() :]):
+                limits.append(int(match[1].replace(",", "")) - subtract)
+    for match in re.finditer(number + r"\s*(?:rupees?\s*)?(?:ke andar|se kam)", text):
+        limits.append(int(match[1].replace(",", "")) - int("se kam" in match[0]))
+    return min(limits, default=None)
+
+
+def request(text: str) -> dict:
+    text = normalize(text)
+    text = re.sub(r"\bbiryanis\b", "biryani", text)
+    banned: set[str] = set()
+    masked = text
+    # Collect comma- or conjunction-separated exclusions as a single clause.
+    alias = "|".join(sorted(ALLERGENS, key=len, reverse=True))
+    group = rf"(?:{alias})\b(?:(?:\s*(?:,|/|\band\b|\bor\b)\s*)(?:{alias})\b)*"
+    patterns = [
+        rf"\b(?:without|avoid|no|allergic to|allergy to|free of)\s+({group})",
+        rf"\b({group})[ -]free\b",
+    ]
+    for pattern in patterns:
+        for m in re.finditer(pattern, text):
+            banned.update(ALLERGENS[t] for t in re.findall(rf"\b({alias})\b", m[1]))
+            masked = masked.replace(m[0], " ")
+    req: dict = {"quantity": 1, "allergens": sorted(banned)}
+    if re.search(r"\bjain\b", text):
+        req["diet"] = "jain"
+    elif re.search(r"\bnon[ -]?veg(?:etarian)?\b", text):
+        req["diet"] = "nonveg"
+    elif re.search(r"\beggetarian\b", text):
+        req["diet"] = "eggetarian"
+    elif re.search(r"\b(?:vegetarian|veg)\b", text) and not re.search(r"non[ -]?veg", text):
+        req["diet"] = "veg"
+    budget = price_limit(text)
+    if budget is not None:
+        req["max_total"] = budget
+    eta = re.search(r"(?:(under|less than)\s+)?\b(\d+)\s*[- ]?\s*(?:minutes?|mins?)\b", text)
+    if eta:
+        req["max_eta_minutes"] = max(0, int(eta[2]) - int(bool(eta[1])))
+    if re.search(r"\b(?:less spicy|not (?:too )?spicy|less spice|mild|light|kam teekha)\b", text):
+        req["max_spice"] = 2
+    elif re.search(r"\b(?:spicy|hot and spicy|teekha|teekhi|tikha)\b", text):
+        req["min_spice"] = 4
+    for word, cuisine in CUISINES.items():
+        if re.search(rf"\b{word}\b", text):
+            req["cuisine"] = cuisine
+            masked = re.sub(rf"\b{word}\b", "", masked)
+            break
+
+    restaurant = re.search(
+        r"\bfrom\s+([\w' -]+?)(?:[,!.?]|\s+(?:under|within|please|with|without|in \d+ minutes)\b|$)",
+        masked,
+    )
+    if restaurant:
+        req["restaurant"] = restaurant[1].strip()
+        masked = masked.replace(restaurant[0], " ")
+    count = (
+        re.search(rf"\bfor ({WORDS})\b(?!\s*(?:rupees|minutes|mins))", text)
+        or re.search(rf"\b({WORDS})\s+(?:portions?|servings?|plates?)\b", text)
+        or re.search(rf"\b({WORDS})\s+(?=(?:{'|'.join(sorted(FOOD))})\b)", text)
+    )
+    if count:
+        req["quantity"] = quantity(count[1])
+    tokens = re.findall(r"[a-z]+", masked)
+    dish = [w for w in tokens if w in FOOD]
+    if dish:
+        req["query"] = " ".join(dish)
+    if re.search(
+        r"\b(vegan|halal|kosher|keto|diabetic|celiac|nut[- ]free|no nuts|all nuts|low sodium|lactose|organic|sugar[- ]free)\b",
+        text,
+    ):
+        req["unsupported"] = True
+    if re.search(r"\b(?:without|allergic to|allergy to|free of|avoid|no)\s+\w+|\b\w+[ -]free\b", masked):
+        req["unsupported"] = True
+    # Reject unrecognised tails in compound allergy lists.
+    if any(
+        re.search(
+            r"^\s*(?:and|or|/)\s+(?!i\b|under\b|within\b|less\b|spicy\b|mild\b|vegetarian\b|jain\b)\w+",
+            text[m.end() :],
+        )
+        for pat in patterns
+        for m in re.finditer(pat, text)
+    ):
+        req["unsupported"] = True
+    if re.search(
+        r"\b(?:allerg\w*|intoleran\w*|sensitiv\w*|free from|except|excluding|can.t eat|cannot eat|mustn.t eat)\b",
+        masked,
+    ):
+        req["unsupported"] = True
+    # Unknown ingredients and conditions must not be silently dropped just
+    # because another piece of the sentence (e.g. a price) was understood.
+    unknown = [w for w in tokens if w not in FOOD and w not in FILLER]
+    if unknown and (req["allergens"] or set(req) - {"quantity", "allergens"}):
+        req["uncertain"] = True
+    if re.search(r"\b(?:and|with) (?:a side of|another|an? )\b", text):
+        req["compound"] = True
+    return req

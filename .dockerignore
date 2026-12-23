@@ -1,0 +1,12 @@
+**
+!Dockerfile
+!pyproject.toml
+!uv.lock
+!app/
+!app/*.py
+!static/
+!static/**
+!twiggy_genie_v1/
+!twiggy_genie_v1/restaurants.json
+!twiggy_genie_v1/dishes.json
+**/.DS_Store

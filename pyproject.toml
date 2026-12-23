@@ -1,0 +1,25 @@
+[project]
+name = "twiggy-genie"
+version = "1.0.0"
+description = "A profile-aware food ordering service and remote MCP server"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+  "fastapi>=0.129,<1",
+  "httpx>=0.28,<0.29",
+  "mcp>=1.26,<2",
+  "uvicorn>=0.41,<1",
+]
+
+[dependency-groups]
+browser = [
+    "playwright>=1.56,<2",
+]
+dev = ["pytest>=9,<10"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[[tool.uv.index]]
+url = "https://pypi.org/simple"
+default = true

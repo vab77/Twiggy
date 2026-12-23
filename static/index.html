@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="en-IN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#173d30" />
+    <meta
+      name="description"
+      content="Find your next meal with Twiggy Genie. Tell Genie your preferences, review your cart, and follow your order."
+    />
+    <title>Twiggy Genie · Your kitchen</title>
+    <link rel="icon" href="/media/mark.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a href="#kitchen" class="brand" aria-label="Twiggy Genie kitchen"
+          ><img src="/media/mark.svg" width="38" height="38" alt="" /><span
+            >twiggy<span class="wordmark-dot">.</span></span
+          ></a
+        >
+        <div class="brand-divider"></div>
+        <nav aria-label="Primary">
+          <a
+            id="nav-kitchen"
+            class="nav-link active"
+            aria-current="page"
+            href="#kitchen"
+            ><i data-icon="sparkles"></i>Genie kitchen</a
+          >
+          <a id="nav-orders" class="nav-link" href="#orders"
+            ><i data-icon="receipt"></i>My orders</a
+          >
+        </nav>
+        <div class="top-actions">
+          <button id="location-button" class="location">
+            <i data-icon="pin"></i><span id="city-label">Bengaluru</span
+            ><i data-icon="chevron-down"></i>
+          </button>
+          <button
+            class="avatar"
+            id="account-button"
+            aria-label="Account and sign in"
+            title="Account"
+          >
+            <i data-icon="user"></i>
+          </button>
+        </div>
+      </div>
+    </header>
+    <main id="main" class="page">
+      <section id="kitchen">
+        <header class="hero">
+          <div class="hero-art" aria-hidden="true"></div>
+          <div class="hero-copy">
+            <div class="hero-kicker"><span></span> TWIGGY GENIE</div>
+            <h1>What are you <em>craving?</em></h1>
+            <p>
+              From a spicy lunch to your usual dinner, tell Genie what sounds
+              good.
+            </p>
+          </div>
+        </header>
+        <div class="workspace">
+          <section class="panel chat-panel" aria-labelledby="chat-heading">
+            <header class="panel-head">
+              <div class="head-group">
+                <div class="shell-icon dark"><i data-icon="sparkles"></i></div>
+                <div>
+                  <h2 id="chat-heading">Genie chat</h2>
+                  <span class="subhead">Your food ordering assistant</span>
+                </div>
+              </div>
+              <button
+                class="round-action"
+                id="new-chat"
+                title="Start a new chat"
+                aria-label="Start a new chat"
+              >
+                <i data-icon="new-chat"></i>
+              </button>
+            </header>
+            <div id="chat-scroll" class="chat-scroll">
+              <div id="welcome" class="welcome">
+                <div class="welcome-title">
+                  <h3>Start with a craving</h3>
+                  <p>Pick an idea or write your own.</p>
+                </div>
+                <div class="suggestions">
+                  <button
+                    class="suggestion"
+                    data-prompt="Find a vegetarian lunch under ₹300"
+                  >
+                    <span class="food-icon mint"><i data-icon="leaf"></i></span
+                    ><span>Veg under ₹300</span
+                    ><i data-icon="arrow-up-right"></i>
+                  </button>
+                  <button
+                    class="suggestion"
+                    data-prompt="Order something spicy"
+                  >
+                    <span class="food-icon peach"
+                      ><i data-icon="chilli"></i></span
+                    ><span>Something spicy</span
+                    ><i data-icon="arrow-up-right"></i>
+                  </button>
+                  <button
+                    class="suggestion"
+                    data-prompt="Find a meal that arrives in 30 minutes"
+                  >
+                    <span class="food-icon yellow"
+                      ><i data-icon="timer"></i></span
+                    ><span>Within 30 min</span
+                    ><i data-icon="arrow-up-right"></i>
+                  </button>
+                </div>
+              </div>
+              <div
+                id="messages"
+                role="log"
+                aria-live="polite"
+                aria-relevant="additions"
+              ></div>
+            </div>
+            <form class="composer-wrap" id="chat-form">
+              <label class="sr-only" for="message">Message Genie</label>
+              <div class="composer">
+                <textarea
+                  id="message"
+                  rows="1"
+                  maxlength="2000"
+                  placeholder="Message Genie…"
+                ></textarea>
+                <button
+                  type="button"
+                  id="voice"
+                  class="voice"
+                  hidden
+                  title="Dictate a message"
+                  aria-label="Dictate a message"
+                >
+                  <i data-icon="mic"></i>
+                </button>
+                <button
+                  type="submit"
+                  id="send"
+                  class="send"
+                  aria-label="Send message"
+                  title="Send message"
+                >
+                  <i data-icon="arrow-up"></i>
+                </button>
+              </div>
+              <span class="composer-note"
+                ><i data-icon="shield-check"></i>You confirm before Genie places
+                an order.</span
+              >
+            </form>
+          </section>
+          <aside class="sidebar">
+            <section class="panel bag-panel" aria-labelledby="bag-heading">
+              <header class="panel-head">
+                <div class="head-group">
+                  <i data-icon="bag"></i>
+                  <h2 id="bag-heading">Your cart</h2>
+                </div>
+                <span class="count" id="bag-count">0 items</span>
+              </header>
+              <div id="cart-content" aria-live="polite"></div>
+            </section>
+            <button class="prefs-card" id="profile-button">
+              <div class="shell-icon pale"><i data-icon="sliders"></i></div>
+              <span
+                ><strong>Food preferences</strong
+                ><small id="prefs-summary"
+                  >Diet, allergens &amp; budget</small
+                ></span
+              ><i data-icon="chevron-right"></i>
+            </button>
+          </aside>
+        </div>
+      </section>
+      <section id="orders" hidden>
+        <div class="section-title">
+          <div class="hero-kicker"><span></span>ORDER HISTORY</div>
+          <h1>My <em>orders</em></h1>
+          <p>Your recent meals and live delivery updates.</p>
+        </div>
+        <div id="order-list" aria-live="polite"></div>
+      </section>
+    </main>
+
+    <dialog id="profile-dialog">
+      <form id="profile-form">
+        <header class="dialog-head">
+          <div>
+            <small>YOUR KITCHEN</small>
+            <h2>Food preferences</h2>
+          </div>
+          <button
+            type="button"
+            class="round-action close-dialog"
+            aria-label="Close"
+          >
+            <i data-icon="x"></i>
+          </button>
+        </header>
+        <div class="form-grid">
+          <label
+            >Delivery city<select name="city" required>
+              <option>Bengaluru</option>
+              <option>Mumbai</option>
+              <option>Delhi</option>
+              <option>Hyderabad</option>
+              <option>Chennai</option>
+              <option>Pune</option>
+            </select></label
+          >
+          <label
+            >Diet<select name="diet">
+              <option value="nonveg">No dietary restriction</option>
+              <option value="veg">Vegetarian</option>
+              <option value="jain">Jain</option>
+              <option value="eggetarian">Eggetarian</option>
+            </select></label
+          >
+          <label class="full"
+            >Delivery address<input
+              name="address"
+              autocomplete="street-address"
+              maxlength="300"
+              placeholder="Street, neighbourhood, landmark"
+          /></label>
+          <details class="full coordinates">
+            <summary>Delivery coordinates for ETA</summary>
+            <p>
+              Enter both coordinates to estimate travel to your address. Empty
+              fields use the city centre.
+            </p>
+            <div class="form-grid">
+              <label
+                >Latitude<input
+                  type="number"
+                  step="any"
+                  min="-90"
+                  max="90"
+                  name="lat"
+                  placeholder="12.9716" /></label
+              ><label
+                >Longitude<input
+                  type="number"
+                  step="any"
+                  min="-180"
+                  max="180"
+                  name="lng"
+                  placeholder="77.5946"
+              /></label>
+            </div>
+          </details>
+          <label class="full"
+            >Default budget (₹)<input
+              type="number"
+              min="1"
+              max="1000000"
+              step="1"
+              name="budget"
+              required
+          /></label>
+          <fieldset class="full">
+            <legend>Allergens to avoid</legend>
+            <div id="allergens" class="allergens"></div>
+          </fieldset>
+        </div>
+        <p class="form-error" id="profile-error" role="alert"></p>
+        <button class="primary full-width" type="submit">
+          Save preferences
+        </button>
+      </form>
+    </dialog>
+
+    <dialog id="account-dialog">
+      <header class="dialog-head">
+        <div>
+          <small>TWIGGY ACCOUNT</small>
+          <h2 id="account-title">Welcome to Twiggy</h2>
+        </div>
+        <button
+          type="button"
+          class="round-action close-dialog"
+          aria-label="Close"
+        >
+          <i data-icon="x"></i>
+        </button>
+      </header>
+      <div id="auth-content">
+        <div class="auth-tabs">
+          <button class="selected" id="tab-login" type="button">Sign in</button
+          ><button id="tab-signup" type="button">Create account</button>
+        </div>
+        <p class="muted" id="auth-note">
+          Sign in to access your orders and saved preferences.
+        </p>
+        <form id="auth-form">
+          <label
+            >Email<input
+              name="email"
+              type="email"
+              required
+              maxlength="254"
+              autocomplete="email" /></label
+          ><label
+            >Password<input
+              name="password"
+              type="password"
+              required
+              maxlength="256"
+              autocomplete="current-password"
+          /></label>
+          <p id="auth-error" class="form-error" role="alert"></p>
+          <button type="submit" class="primary full-width" id="auth-submit">
+            Sign in
+          </button>
+        </form>
+      </div>
+      <div id="signed-in" hidden>
+        <p id="email-label" class="muted"></p>
+        <button class="secondary full-width" id="logout">Sign out</button>
+      </div>
+    </dialog>
+    <div id="toast" class="toast" role="status" hidden></div>
+  </body>
+</html>
