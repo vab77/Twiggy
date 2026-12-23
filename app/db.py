@@ -46,6 +46,26 @@ CREATE TABLE IF NOT EXISTS previews(
  revision INTEGER NOT NULL, snapshot TEXT NOT NULL, expires_at INTEGER NOT NULL,
  first_confirmed INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS order_groups(
+ id TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ invite_digest TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL, revision INTEGER NOT NULL DEFAULT 0,
+ constraints_json TEXT NOT NULL DEFAULT '{}'
+);
+CREATE TABLE IF NOT EXISTS group_members(
+ group_id TEXT NOT NULL REFERENCES order_groups(id) ON DELETE CASCADE,
+ user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, joined_at INTEGER NOT NULL,
+ PRIMARY KEY(group_id,user_id)
+);
+CREATE TABLE IF NOT EXISTS group_cart_items(
+ group_id TEXT NOT NULL REFERENCES order_groups(id) ON DELETE CASCADE,
+ dish_id TEXT NOT NULL REFERENCES dishes(id), added_by TEXT NOT NULL REFERENCES users(id),
+ quantity INTEGER NOT NULL CHECK(quantity BETWEEN 1 AND 99), PRIMARY KEY(group_id,dish_id)
+);
+CREATE TABLE IF NOT EXISTS group_previews(
+ group_id TEXT PRIMARY KEY REFERENCES order_groups(id) ON DELETE CASCADE, digest TEXT NOT NULL,
+ revision INTEGER NOT NULL, snapshot TEXT NOT NULL, expires_at INTEGER NOT NULL,
+ first_confirmed INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS orders(
  id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id),
  created_at INTEGER NOT NULL, cancelled_at INTEGER, snapshot TEXT NOT NULL

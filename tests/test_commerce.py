@@ -151,6 +151,44 @@ class CommerceTest(unittest.TestCase):
                 if index >= 2:
                     self.error("too_late_to_cancel", shop.cancel_order, uid, order["order_id"])
 
+    def test_group_cart_invites_and_host_only_checkout(self):
+        shop.add_to_cart(self.uid, "D0001")
+        invite = shop.create_group(self.uid)
+        group_id = invite["group_id"]
+        friend = self.user()
+        self.assertEqual(group_id, shop.join_group(friend, invite["invite_token"])["group_id"])
+        self.assertEqual([], shop.view_cart(self.uid)["items"])
+        self.assertEqual(343, shop.view_cart(friend, group_id)["total"])
+        self.assertEqual([], shop.view_cart(friend)["items"])
+        self.error("group_host_only", shop.preview_order, friend, group_id)
+        preview = shop.preview_order(self.uid, group_id)
+        shop.add_to_cart(friend, "D0003", group_id=group_id)
+        self.error("invalid_confirmation", shop.place_order, self.uid, preview["confirmation_id"],
+                   group_id=group_id)
+        updated = shop.preview_order(self.uid, group_id)
+        order = shop.place_order(self.uid, updated["confirmation_id"], group_id=group_id)
+        self.assertEqual(686, order["total"])
+        self.assertEqual(1, len(shop.list_orders(self.uid)["orders"]))
+        self.assertEqual([], shop.list_orders(friend)["orders"])
+        shop.close_group(self.uid, group_id)
+        self.error("group_not_found", shop.group_summary, friend, group_id)
+
+    def test_group_city_and_expiry_are_enforced(self):
+        invite = shop.create_group(self.uid)
+        out_of_city = self.user(city="Mumbai")
+        self.error("group_city_mismatch", shop.join_group, out_of_city, invite["invite_token"])
+        with patch("app.commerce.timestamp", return_value=shop.timestamp() + shop.GROUP_TTL + 1):
+            self.error("group_not_found", shop.group_summary, self.uid, invite["group_id"])
+            self.error("invalid_group_invite", shop.join_group, out_of_city, invite["invite_token"])
+
+    def test_context_suggestions_obey_saved_profile(self):
+        uid = self.user(allergens=["peanut"], budget=500)
+        result = shop.context_suggestions(uid, 8, weather_code=61, temperature=24)
+        self.assertEqual("Breakfast", result["period"])
+        self.assertEqual({"time", "weather"}, {item["kind"] for item in result["suggestions"]})
+        self.assertIn("dosa", result["suggestions"][0]["dish"].casefold())
+        self.assertTrue(all(item["price"] <= 500 for item in result["suggestions"]))
+
 
 if __name__ == "__main__":
     unittest.main()

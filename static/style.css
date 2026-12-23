@@ -472,6 +472,17 @@ h2 {
   background: #ffdfd8;
   color: #9d3c27;
 }
+.voice-language {
+  align-self: center;
+  width: 52px;
+  height: 32px;
+  border: 0;
+  border-radius: 7px;
+  color: var(--muted);
+  background: #f0f2e9;
+  font-size: 11px;
+  padding: 0 3px;
+}
 .composer-note {
   margin: 10px 2px 0;
   display: flex;
@@ -495,6 +506,90 @@ h2 {
 .bag-panel .panel-head {
   min-height: 65px;
   padding: 16px 20px;
+}
+.group-button {
+  width: calc(100% - 40px);
+  margin: 0 20px 10px;
+  min-height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid #c7d3bd;
+  border-radius: 8px;
+  color: var(--green);
+  background: #f6f8ef;
+  font-size: 12px;
+  font-weight: 620;
+}
+.group-button:hover {
+  background: #edf3e5;
+}
+.group-button .icon {
+  width: 16px;
+  height: 16px;
+}
+.group-status {
+  margin: 0 20px 10px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.context-suggestions {
+  margin: 0 20px 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 13px;
+}
+.context-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.context-heading small {
+  color: var(--muted);
+  font-size: 10px;
+}
+.context-heading h3 {
+  font: 400 19px/1.3 var(--serif);
+}
+.context-list {
+  display: grid;
+  gap: 6px;
+}
+.context-item {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  text-align: left;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: #f5f5ee;
+  font-size: 12px;
+}
+.context-item:hover {
+  background: #eaf0df;
+}
+.context-item small {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.context-item span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.context-source {
+  display: block;
+  margin-top: 7px;
+  color: var(--muted);
+  font-size: 10px;
+}
+.context-source a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 .empty-cart,
 .empty-orders {
@@ -855,6 +950,40 @@ fieldset {
 }
 #auth-form label + label {
   margin-top: 10px;
+}
+.join-group-form {
+  border-top: 1px solid var(--line);
+  margin-top: 17px;
+  padding-top: 15px;
+}
+.join-group-form button {
+  margin-top: 8px;
+}
+.invite-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.invite-row input {
+  flex: 1;
+  width: 0;
+  font-size: 11px;
+}
+.invite-row button {
+  min-width: 40px;
+  padding: 9px;
+}
+.invite-row .icon {
+  width: 17px;
+  height: 17px;
+}
+.group-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 13px;
+}
+.group-actions button {
+  flex: 1;
 }
 .toast {
   position: fixed;

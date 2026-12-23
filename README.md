@@ -23,6 +23,14 @@ For a walkthrough, select Bengaluru, Vegetarian and Peanut, set the budget to �
 4. **“Yes.”** The order appears in history and status updates arrive in the chat.
 5. **“My usual.”** Genie uses the previous order and rechecks current availability and preferences.
 
+## Voice, group orders and contextual picks
+
+Use the voice-language selector beside the microphone for English (India) or Hindi (India) dictation and read-aloud. Hindi voice mode speaks the main recommendation and order-confirmation prompts in Hinglish. Parsing includes common Romanized Hindi and selected Hindi-script order phrases; transcription quality depends on browser speech support and microphone permission.
+
+Start a group order from the cart and share its invite link. Links expire after 24 hours, members must use the host's delivery city, and members can add or edit shared items. Only the host can preview and place the order; checkout still requires the usual explicit confirmation. Ending the group revokes its links and access.
+
+The welcome panel suggests catalogue items for the current India-local meal period and, when available, current weather. Weather is fetched from Open-Meteo using coordinates rounded to one decimal place and cached for 15 minutes. If weather is unavailable, time-based picks remain. All suggestions respect the user's saved diet, allergens and budget.
+
 ## Connect a remote MCP client
 
 Use **Streamable HTTP** at `/mcp`. Each request requires the user's bearer token. The evaluator endpoint accepts a profile, creates a fresh isolated user, and returns an opaque 24-hour token. The examples below use a local server. Set `BASE` to your public HTTPS origin for a deployment.

@@ -52,6 +52,17 @@ NUMBERS = {
     "ten": 10,
     "ek": 1,
     "do": 2,
+    "teen": 3,
+    "char": 4,
+    "chaar": 4,
+    "paanch": 5,
+    "panch": 5,
+    "chhe": 6,
+    "chhah": 6,
+    "saat": 7,
+    "aath": 8,
+    "nau": 9,
+    "das": 10,
 }
 WORDS = r"\d+|" + "|".join(NUMBERS)
 # Food and dish names are user-language vocabulary. Actual availability and all
@@ -82,7 +93,8 @@ FILLER = frozenset(
         recommend whatever they their recommends suggest show list safe quick
         today delivery deliver delivered get from want without healthy
         kam teekha teekhi tikha chahiye chahie mujhe kuch khana ke andar se
-        karo karna lagao jaldi bhejo bhej dena favour favourite the my
+        karo karna kar do lagao jaldi bhejo bhej dena bhai yaar order kijiye
+        krdo karlo hai hain favour favourite the my
         to eat my how about around me recommendations restaurant restaurants
         only search anything tonight right now try instead and s what's what a favourite""".split()
 )
@@ -90,6 +102,16 @@ FILLER = frozenset(
 
 def normalize(text: str) -> str:
     value = unicodedata.normalize("NFKC", text).casefold().strip().replace("’", "'")
+    hindi = {
+        "मुझे": "mujhe", "एक": "ek", "दो": "do", "तीन": "teen",
+        "चाहिए": "chahiye", "ऑर्डर": "order", "करो": "karo", "भेजो": "bhejo",
+        "जल्दी": "jaldi", "हाँ": "haan", "हां": "haan", "जी": "ji",
+        "नहीं": "nahi", "नही": "nahi", "कम": "kam", "तीखा": "teekha",
+        "तीखी": "teekhi", "डोसा": "dosa", "इडली": "idli", "बिरयानी": "biryani",
+        "पनीर": "paneer", "चाट": "chaat", "नूडल्स": "noodles",
+    }
+    for source, target in hindi.items():
+        value = value.replace(source, target)
     value = value.replace("i'm", "i am").replace("i'd", "i would").replace("i'll", "i will")
     return re.sub(r"\s+", " ", value)
 

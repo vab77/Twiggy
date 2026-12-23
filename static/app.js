@@ -27,6 +27,8 @@ const iconPaths = {
     "M3 6h5 M12 6h9 M10 3v6 M3 12h11 M18 12h3 M16 9v6 M3 18h3 M10 18h11 M8 15v6",
   x: "M6 6l12 12 M6 18 18 6",
   volume: "M4 10h4l5-4v12l-5-4H4v-4z M16 8a6 6 0 010 8 M18 5a10 10 0 010 14",
+  users: "M16 21v-2a4 4 0 00-4-4H7a4 4 0 00-4 4v2 M9.5 11a4 4 0 110-8 4 4 0 010 8z M20 21v-2a4 4 0 00-3-3.87 M16 3.13a4 4 0 010 7.75",
+  copy: "M8 8V4a2 2 0 012-2h10a2 2 0 012 2v12a2 2 0 01-2 2h-4 M4 8h10a2 2 0 012 2v10a2 2 0 01-2 2H4a2 2 0 01-2-2V10a2 2 0 012-2z",
 };
 function icon(name) {
   const ns = "http://www.w3.org/2000/svg";
@@ -83,8 +85,12 @@ const dietNames = {
   eggetarian: "Eggetarian",
 };
 const tokenKey = "twiggy.session",
-  emailKey = "twiggy.email";
+  emailKey = "twiggy.email",
+  groupKey = "twiggy.group",
+  inviteKey = "twiggy.group-invite";
 let token = sessionStorage.getItem(tokenKey) || "";
+let groupId = sessionStorage.getItem(groupKey) || "";
+let activeGroup = null;
 let conversation = 0;
 let seenRevision = "";
 // Abort reads and streams from the previous identity before updating the UI.
@@ -128,7 +134,10 @@ async function request(
   const lifetime = sessionLifetime.signal;
   const requestSignal = signal ? AbortSignal.any([signal, lifetime]) : lifetime;
   const headers = { Accept: stream ? "text/event-stream" : "application/json" };
-  if (auth) headers.Authorization = "Bearer " + (await ensureSession());
+  if (auth) {
+    headers.Authorization = "Bearer " + (await ensureSession());
+    if (groupId) headers["X-Group-ID"] = groupId;
+  }
   lifetime.throwIfAborted();
   if (body !== undefined) headers["Content-Type"] = "application/json";
   let response;
@@ -217,10 +226,15 @@ function resetSession() {
   token = "";
   sessionStorage.removeItem(tokenKey);
   sessionStorage.removeItem(emailKey);
+  sessionStorage.removeItem(groupKey);
+  sessionStorage.removeItem(inviteKey);
+  groupId = "";
+  activeGroup = null;
   profile = { ...defaultProfile };
   cart = { items: [], total: 0 };
   hasProfile = false;
   renderProfile();
+  renderGroup();
   renderCart();
   renderOrders();
 }
@@ -230,6 +244,93 @@ function renderProfile() {
     ? `${dietNames[profile.diet] || profile.diet} · ${currency(profile.budget)} budget`
     : "Diet, allergens & budget";
   $("#account-button").title = profile.email || "Account and sign in";
+}
+function renderGroup() {
+  const status = $("#group-status"),
+    button = $("#group-button"),
+    link = sessionStorage.getItem(inviteKey) || "";
+  status.hidden = !groupId;
+  status.textContent = activeGroup
+    ? `${activeGroup.member_count} people · ${activeGroup.is_owner ? "You place the order" : "Host places the order"}`
+    : groupId ? "Loading shared cart…" : "";
+  $("span", button).textContent = groupId ? "Manage group order" : "Start a group order";
+  $("#group-current").hidden = !groupId;
+  $("#group-start").hidden = !!groupId;
+  $("#group-description").textContent = activeGroup
+    ? `Shared cart for ${activeGroup.city}. ${activeGroup.member_count} members.`
+    : "Loading group details…";
+  $("#group-link").value = link;
+  $("#copy-group-link").disabled = !link;
+  $("#end-group").hidden = !activeGroup?.is_owner;
+  $("#leave-group").hidden = !!activeGroup?.is_owner;
+}
+async function refreshGroup() {
+  if (!groupId) {
+    activeGroup = null;
+    renderGroup();
+    return;
+  }
+  try {
+    activeGroup = await request("/api/groups/" + encodeURIComponent(groupId));
+    renderGroup();
+  } catch (error) {
+    if (error.code === "group_not_found") {
+      sessionStorage.removeItem(groupKey);
+      sessionStorage.removeItem(inviteKey);
+      groupId = "";
+      activeGroup = null;
+      renderGroup();
+      await refreshCart();
+      toast("This group order has expired or ended.");
+      return;
+    }
+    throw error;
+  }
+}
+async function loadContextSuggestions() {
+  const section = $("#context-suggestions"),
+    list = $("#context-list");
+  try {
+    const data = await request("/api/suggestions");
+    list.replaceChildren();
+    for (const suggestion of data.suggestions) {
+      const button = el("button", "context-item"),
+        label = el("span", "", suggestion.dish),
+        detail = el("small", "", `${suggestion.restaurant} · ${currency(suggestion.price)}`);
+      button.type = "button";
+      button.append(label, detail);
+      button.addEventListener("click", () => sendMessage(suggestion.prompt));
+      list.append(button);
+    }
+    $("#context-title").textContent = `${data.period} ideas`;
+    $("#context-condition").textContent = data.weather
+      ? `${data.weather.condition} · ${data.weather.temperature}°C`
+      : "Weather unavailable";
+    section.hidden = !data.suggestions.length;
+  } catch {
+    section.hidden = true;
+  }
+}
+function inviteFromUrl(value) {
+  const url = new URL(value, location.href),
+    params = new URLSearchParams(url.hash.slice(1));
+  if (url.origin !== location.origin || !params.get("invite"))
+    throw Error("Paste a Twiggy group invite link.");
+  return params.get("invite");
+}
+async function joinGroupInvite(invite, link = location.href) {
+  const result = await request("/api/groups/join", {
+    method: "POST",
+    body: { invite_token: invite },
+  });
+  groupId = result.group_id;
+  activeGroup = null;
+  sessionStorage.setItem(groupKey, groupId);
+  sessionStorage.setItem(inviteKey, link);
+  history.replaceState(null, "", location.pathname + location.search + "#kitchen");
+  await Promise.all([refreshGroup(), refreshCart()]);
+  $("#group-dialog").close();
+  toast("Joined the group order.");
 }
 async function refreshProfile() {
   profile = {
@@ -416,14 +517,40 @@ function addPlayback(msg) {
   if (!("speechSynthesis" in window) || !msg.body.textContent) return;
   const read = action("", "read-button", () => {
     window.speechSynthesis.cancel();
-    const speech = new SpeechSynthesisUtterance(msg.body.textContent);
-    speech.lang = "en-IN";
+    const language = $("#voice-language").value;
+    const speech = new SpeechSynthesisUtterance(
+      language === "hi-IN" ? hinglishSpeech(msg.body.textContent) : msg.body.textContent,
+    );
+    speech.lang = language;
     window.speechSynthesis.speak(speech);
   });
   read.append(icon("volume"));
   read.title = "Read reply aloud";
   read.setAttribute("aria-label", read.title);
   msg.label.append(read);
+}
+function hinglishSpeech(text) {
+  let match = text.match(/^(.+ from .+)\. Total ₹([\d,]+) · estimated delivery (\d+) minutes\. Shall I place this order\?(.*)$/s);
+  if (match)
+    return `${match[1]}. Total ₹${match[2]} hai. Delivery ${match[3]} minute mein. Order place kar doon?${match[4]}`;
+  match = text.match(/^Please confirm once more\. Place this ₹([\d,]+) order\?$/);
+  if (match) return `Ek baar aur confirm kar dijiye. ₹${match[1]} ka order place kar doon?`;
+  match = text.match(/^(.+) from (.+) fits\. Add (\d+) to your cart\?$/);
+  if (match) return `${match[1]}, ${match[2]} se, aapke liye sahi hai. ${match[3]} cart mein add kar doon?`;
+  match = text.match(/^Order (\S+) is placed\. Estimated delivery in (\d+) minutes\.$/);
+  if (match) return `Order ${match[1]} place ho gaya. Delivery lagbhag ${match[2]} minute mein.`;
+  match = text.match(/^Cancel order (\S+) for ₹([\d,]+)\?$/);
+  if (match) return `₹${match[2]} wala order ${match[1]} cancel kar doon?`;
+  match = text.match(/^Order (\S+) is cancelled\.$/);
+  if (match) return `Order ${match[1]} cancel ho gaya.`;
+  if (text === "Your cart is empty. What would you like to eat?")
+    return "Aapka cart khaali hai. Kya khana pasand karenge?";
+  if (text === "Your cart is empty. Which dish did you mean?")
+    return "Aapka cart khaali hai. Kaunsi dish chahiye thi?";
+  if (text === "What dish, cuisine or spice level are you in the mood for?")
+    return "Kis dish, cuisine ya spice level ka mood hai?";
+  if (text === "What would you like to order?") return "Kya order karna chahenge?";
+  return text;
 }
 function setBusy(value) {
   busy = value;
@@ -715,6 +842,82 @@ $("#auth-form").addEventListener("submit", async (e) => {
     $("#auth-submit").disabled = false;
   }
 });
+$("#group-button").addEventListener("click", async () => {
+  $("#group-error").textContent = "";
+  try {
+    await refreshGroup();
+    $("#group-dialog").showModal();
+  } catch (error) {
+    showRequestError(error);
+  }
+});
+$("#context-refresh").addEventListener("click", loadContextSuggestions);
+$("#create-group").addEventListener("click", async (event) => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    const result = await request("/api/groups", { method: "POST" });
+    groupId = result.group_id;
+    const url = new URL(location.href);
+    url.hash = `group=${encodeURIComponent(groupId)}&invite=${encodeURIComponent(result.invite_token)}`;
+    sessionStorage.setItem(groupKey, groupId);
+    sessionStorage.setItem(inviteKey, url.href);
+    await Promise.all([refreshGroup(), refreshCart()]);
+    toast("Group order started. Share the invite link with friends.");
+  } catch (error) {
+    $("#group-error").textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+$("#join-group-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const input = event.currentTarget.elements.invite;
+  try {
+    await joinGroupInvite(inviteFromUrl(input.value.trim()), input.value.trim());
+  } catch (error) {
+    $("#group-error").textContent = error.message;
+  }
+});
+$("#copy-group-link").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText($("#group-link").value);
+    toast("Group invite link copied.");
+  } catch {
+    $("#group-link").select();
+    toast("Select and copy the invite link.");
+  }
+});
+$("#leave-group").addEventListener("click", async () => {
+  if (!groupId) return;
+  try {
+    await request(`/api/groups/${encodeURIComponent(groupId)}/membership`, { method: "DELETE" });
+    sessionStorage.removeItem(groupKey);
+    sessionStorage.removeItem(inviteKey);
+    groupId = "";
+    activeGroup = null;
+    await Promise.all([refreshGroup(), refreshCart()]);
+    $("#group-dialog").close();
+    toast("Left the group order.");
+  } catch (error) {
+    $("#group-error").textContent = error.message;
+  }
+});
+$("#end-group").addEventListener("click", async () => {
+  if (!groupId) return;
+  try {
+    await request(`/api/groups/${encodeURIComponent(groupId)}`, { method: "DELETE" });
+    sessionStorage.removeItem(groupKey);
+    sessionStorage.removeItem(inviteKey);
+    groupId = "";
+    activeGroup = null;
+    await Promise.all([refreshGroup(), refreshCart()]);
+    $("#group-dialog").close();
+    toast("Group order ended.");
+  } catch (error) {
+    $("#group-error").textContent = error.message;
+  }
+});
 $("#logout").addEventListener("click", async () => {
   const btn = $("#logout");
   btn.disabled = true;
@@ -869,6 +1072,8 @@ async function loadSession() {
     refreshCart(),
     loadOrders(),
     loadHistory(),
+    refreshGroup(),
+    loadContextSuggestions(),
   ]);
   lifetime.throwIfAborted();
 }
@@ -892,9 +1097,15 @@ const SpeechRecognition =
   window.SpeechRecognition || window.webkitSpeechRecognition;
 if (SpeechRecognition) {
   const recognition = new SpeechRecognition(),
-    btn = $("#voice");
+    btn = $("#voice"),
+    language = $("#voice-language");
   let listening = false;
-  recognition.lang = "en-IN";
+  language.value = sessionStorage.getItem("twiggy.voice-language") || "en-IN";
+  recognition.lang = language.value;
+  language.addEventListener("change", () => {
+    recognition.lang = language.value;
+    sessionStorage.setItem("twiggy.voice-language", language.value);
+  });
   recognition.interimResults = false;
   recognition.continuous = false;
   btn.hidden = false;
@@ -937,7 +1148,12 @@ if (SpeechRecognition) {
   });
 }
 renderCart();
+renderGroup();
 renderProfile();
 renderOrders();
 nav();
-if (token) loadSession().catch(showRequestError);
+const inviteParams = new URLSearchParams(location.hash.slice(1));
+if (inviteParams.get("invite"))
+  joinGroupInvite(inviteParams.get("invite"), location.href).catch(showRequestError);
+else if (token) loadSession().catch(showRequestError);
+else loadContextSuggestions();

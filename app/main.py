@@ -6,8 +6,11 @@ import os
 import time
 from collections import OrderedDict, deque
 from contextlib import asynccontextmanager
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import anyio
+import httpx
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response, StreamingResponse
@@ -22,7 +25,7 @@ from .db import ROOT, transaction
 from .mcp_server import mcp_http, origin, server
 from .schemas import (AddItem, Cart, ChatInput, Checkout, Diet, EditItem, Login, Menu,
                       Order, Orders, Preview, Profile, ProfileUpdate, Rating, SearchResult,
-                      ShortText, Signup)
+                      ShortText, Signup, GroupJoin)
 
 log = logging.getLogger("twiggy")
 SSE_HEADERS = {"Cache-Control": "no-store", "X-Accel-Buffering": "no"}
@@ -72,9 +75,41 @@ def user(request: Request):
     return c.authenticate(bearer(request))
 
 
+def active_group(request: Request, uid=Depends(user)):
+    return c.authorize_group(uid, request.headers.get("x-group-id"))
+
+
 # A bounded per-IP limiter for public account issuance, login and chat.
 # Uvicorn trusts forwarded addresses only from the configured reverse proxy.
 windows = OrderedDict()
+weather_cache = OrderedDict()
+
+
+async def current_weather(lat, lng):
+    key = (round(lat, 1), round(lng, 1))
+    now = time.monotonic()
+    cached = weather_cache.get(key)
+    if cached and now - cached[0] < 900:
+        weather_cache.move_to_end(key)
+        return cached[1]
+    try:
+        async with httpx.AsyncClient(timeout=2.5, trust_env=False) as client:
+            response = await client.get(
+                "https://api.open-meteo.com/v1/forecast",
+                params={"latitude": key[0], "longitude": key[1],
+                        "current": "temperature_2m,weather_code", "timezone": "Asia/Kolkata"},
+            )
+            response.raise_for_status()
+            current = response.json()["current"]
+            result = {"temperature": float(current["temperature_2m"]),
+                      "weather_code": int(current["weather_code"])}
+    except (httpx.HTTPError, KeyError, TypeError, ValueError):
+        return None
+    weather_cache[key] = (now, result)
+    weather_cache.move_to_end(key)
+    while len(weather_cache) > 256:
+        weather_cache.popitem(last=False)
+    return result
 
 
 def limited(request, bucket, limit, seconds):
@@ -96,13 +131,17 @@ def limited(request, bucket, limit, seconds):
 async def protect(request, call_next):
     path = request.url.path
     rate = {"/api/eval/token": (100, 60), "/api/auth/signup": (12, 60),
-            "/api/auth/login": (24, 60), "/api/chat": (240, 60)}
+            "/api/auth/login": (24, 60), "/api/chat": (240, 60),
+            "/api/groups": (12, 60), "/api/groups/join": (30, 60)}
     if request.method == "POST" and path in rate and limited(request, path, *rate[path]):
         response = JSONResponse({"code": "rate_limited", "message": "Please try again in a minute."}, 429,
                                 headers={"Retry-After": "60"})
     elif path.rstrip("/") == "/mcp":
         try:
             request.state.uid = await run_in_threadpool(c.authenticate, bearer(request))
+            request.state.group_id = await run_in_threadpool(
+                c.authorize_group, request.state.uid, request.headers.get("x-group-id")
+            )
         except c.CommerceError as exc:
             response = error(exc)
         else:
@@ -142,6 +181,33 @@ def login(form: Login):
     return {"token": c.login(form.email, form.password.get_secret_value())}
 
 
+@app.post("/api/groups")
+def create_group(uid=Depends(user)):
+    return c.create_group(uid)
+
+
+@app.post("/api/groups/join")
+def join_group(form: GroupJoin, uid=Depends(user)):
+    return c.join_group(uid, form.invite_token)
+
+
+@app.get("/api/groups/{group_id}")
+def group_info(group_id: str, uid=Depends(user)):
+    return c.group_summary(uid, group_id)
+
+
+@app.delete("/api/groups/{group_id}/membership", status_code=204)
+def leave_group(group_id: str, uid=Depends(user)):
+    c.leave_group(uid, group_id)
+    return Response(status_code=204)
+
+
+@app.delete("/api/groups/{group_id}", status_code=204)
+def end_group(group_id: str, uid=Depends(user)):
+    c.close_group(uid, group_id)
+    return Response(status_code=204)
+
+
 @app.post("/api/auth/logout", status_code=204)
 def logout(request: Request, uid=Depends(user)):
     c.logout(bearer(request))
@@ -151,6 +217,37 @@ def logout(request: Request, uid=Depends(user)):
 @app.get("/api/me")
 def me(uid=Depends(user)):
     return c.get_profile(uid)
+
+
+@app.get("/api/suggestions")
+async def suggestions(uid=Depends(user)):
+    profile = await run_in_threadpool(c.get_profile, uid)
+    weather = await current_weather(profile["lat"], profile["lng"])
+    result = await run_in_threadpool(
+        c.context_suggestions, uid, datetime.now(ZoneInfo("Asia/Kolkata")).hour,
+        weather["weather_code"] if weather else None,
+        weather["temperature"] if weather else None,
+    )
+    if weather:
+        code = weather["weather_code"]
+        if code == 0:
+            condition = "Clear"
+        elif code in (1, 2, 3):
+            condition = "Partly cloudy"
+        elif code in (45, 48):
+            condition = "Foggy"
+        elif code in {51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82}:
+            condition = "Rainy"
+        elif code in {71, 73, 75, 77, 85, 86}:
+            condition = "Snowy"
+        elif code >= 95:
+            condition = "Thunderstorms"
+        else:
+            condition = "Current weather"
+        result["weather"] = {"condition": condition, "temperature": round(weather["temperature"])}
+    else:
+        result["weather"] = None
+    return result
 
 
 @app.patch("/api/me")
@@ -178,28 +275,28 @@ def menu(restaurant_id: str, query: ShortText | None = None, diet: Diet | None =
 
 
 @app.get("/api/cart", response_model=Cart)
-def cart(uid=Depends(user)):
-    return c.view_cart(uid)
+def cart(uid=Depends(user), group_id=Depends(active_group)):
+    return c.view_cart(uid, group_id)
 
 
 @app.post("/api/cart/items", response_model=Cart)
-def add(form: AddItem, uid=Depends(user)):
-    return c.add_to_cart(uid, **form.model_dump(exclude_none=True))
+def add(form: AddItem, uid=Depends(user), group_id=Depends(active_group)):
+    return c.add_to_cart(uid, **form.model_dump(exclude_none=True), group_id=group_id)
 
 
 @app.patch("/api/cart/items/{dish_id}", response_model=Cart)
-def edit(dish_id: str, form: EditItem, uid=Depends(user)):
-    return c.set_cart_item(uid, dish_id, **form.model_dump(exclude_none=True))
+def edit(dish_id: str, form: EditItem, uid=Depends(user), group_id=Depends(active_group)):
+    return c.set_cart_item(uid, dish_id, **form.model_dump(exclude_none=True), group_id=group_id)
 
 
 @app.post("/api/orders/preview", response_model=Preview)
-def preview(uid=Depends(user)):
-    return c.preview_order(uid)
+def preview(uid=Depends(user), group_id=Depends(active_group)):
+    return c.preview_order(uid, group_id)
 
 
 @app.post("/api/orders", response_model=Order, status_code=201)
-def checkout(form: Checkout, uid=Depends(user)):
-    return c.place_order(uid, **form.model_dump())
+def checkout(form: Checkout, uid=Depends(user), group_id=Depends(active_group)):
+    return c.place_order(uid, **form.model_dump(), group_id=group_id)
 
 
 @app.get("/api/orders", response_model=Orders)
@@ -254,7 +351,7 @@ def reset(uid=Depends(user)):
 
 
 @app.post("/api/chat")
-async def chat(form: ChatInput, request: Request, uid=Depends(user)):
+async def chat(form: ChatInput, request: Request, uid=Depends(user), group_id=Depends(active_group)):
     from .genie import stream_turn
     message = form.message.strip()
     if not message:
@@ -266,7 +363,7 @@ async def chat(form: ChatInput, request: Request, uid=Depends(user)):
         fragments = []
         try:
             async with asyncio.timeout(110):
-                async for event in stream_turn(message, state, bearer(request), INTERNAL_MCP, profile):
+                async for event in stream_turn(message, state, bearer(request), INTERNAL_MCP, profile, group_id):
                     if event["type"] == "delta":
                         fragments.append(event["text"])
                     if event["type"] == "done":

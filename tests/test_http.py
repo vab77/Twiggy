@@ -70,6 +70,49 @@ def test_rest_filters_profile_and_revocation(client):
     assert client.get("/api/me", headers=headers).status_code == 401
 
 
+def test_group_order_routes_are_member_scoped(client):
+    host, friend = auth(client), auth(client)
+    for headers in (host, friend):
+        assert client.patch("/api/me", headers=headers, json={"budget": 1000}).status_code == 200
+    assert client.post("/api/cart/items", headers=host, json={"dish_id": "D0001"}).status_code == 200
+    created = client.post("/api/groups", headers=host)
+    assert created.status_code == 200
+    invite = created.json()
+    group_id = invite["group_id"]
+    joined = client.post("/api/groups/join", headers=friend, json={"invite_token": invite["invite_token"]})
+    assert joined.status_code == 200 and joined.json()["group_id"] == group_id
+    host_group = {**host, "X-Group-ID": group_id}
+    friend_group = {**friend, "X-Group-ID": group_id}
+    assert client.get("/api/cart", headers=host).json()["items"] == []
+    assert client.post("/api/cart/items", headers=friend_group, json={"dish_id": "D0003"}).status_code == 200
+    assert client.get("/api/cart", headers=host_group).json()["total"] == 686
+    assert client.get("/api/cart", headers={**friend, "X-Group-ID": "unknown"}).status_code == 404
+    assert client.post("/api/orders/preview", headers=friend_group).json()["code"] == "group_host_only"
+    preview = client.post("/api/orders/preview", headers=host_group).json()
+    assert client.post("/api/orders", headers=friend_group,
+                       json={"confirmation_id": preview["confirmation_id"]}).status_code == 403
+    order = client.post("/api/orders", headers=host_group,
+                        json={"confirmation_id": preview["confirmation_id"]})
+    assert order.status_code == 201 and order.json()["total"] == 686
+    assert len(client.get("/api/orders", headers=host).json()["orders"]) == 1
+    assert client.get("/api/orders", headers=friend).json()["orders"] == []
+    assert client.delete(f"/api/groups/{group_id}", headers=host).status_code == 204
+
+
+def test_context_suggestions_endpoint_uses_catalogue_and_weather(client, monkeypatch):
+    async def weather(_lat, _lng):
+        return {"temperature": 24, "weather_code": 61}
+
+    monkeypatch.setattr("app.main.current_weather", weather)
+    result = client.get("/api/suggestions", headers=auth(client))
+    assert result.status_code == 200
+    payload = result.json()
+    assert payload["period"] in {"Breakfast", "Lunch", "Evening", "Dinner"}
+    assert payload["weather"] == {"condition": "Rainy", "temperature": 24}
+    assert {item["kind"] for item in payload["suggestions"]} == {"time", "weather"}
+    assert all(item["price"] <= 500 for item in payload["suggestions"])
+
+
 def test_origin_and_input_boundaries(client):
     headers = auth(client)
     headers["Origin"] = "https://unrelated.example"

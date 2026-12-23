@@ -46,6 +46,31 @@ def main():
         page.get_by_label("Password", exact=True).fill(password)
         page.locator("#auth-submit").click()
         expect(page.locator("#account-dialog")).not_to_be_visible()
+        page.locator("#voice-language").select_option("hi-IN")
+        spoken = page.evaluate(
+            "hinglishSpeech('Mysore Masala Dosa from Chaat Hub. Total ₹343 · estimated delivery 30 minutes. Shall I place this order?')"
+        )
+        assert "Order place kar doon?" in spoken
+        page.locator("#voice-language").select_option("en-IN")
+        page.locator("#group-button").click()
+        page.locator("#create-group").click()
+        expect(page.locator("#group-current")).to_be_visible()
+        invite = page.locator("#group-link").input_value()
+        assert "#group=" in invite and "invite=" in invite
+        friend = ctx.new_page()
+        friend.goto(invite)
+        expect(friend.locator("#group-status")).to_contain_text("2 people", timeout=10000)
+        friend.locator("#message").fill("order one dosa")
+        friend.locator("#send").click()
+        expect(friend.locator(".assistant .message-body").last).to_contain_text(
+            "Added to the shared cart", timeout=25000
+        )
+        page.reload()
+        expect(page.locator("#bag-count")).to_have_text("1 item", timeout=10000)
+        page.locator("#group-button").click()
+        page.locator("#end-group").click()
+        expect(page.locator("#group-status")).to_be_hidden()
+        friend.close()
         chat("Something nice", "?")
         chat("Order one dosa", "Shall I place this order?")
         expect(page.locator("#bag-count")).to_have_text("1 item")

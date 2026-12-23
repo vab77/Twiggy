@@ -36,7 +36,11 @@ write = ToolAnnotations(readOnlyHint=False, openWorldHint=False)
 
 
 async def call(fn, **kwargs):
-    uid = server.get_context().request_context.request.state.uid
+    request = server.get_context().request_context.request
+    uid = request.state.uid
+    if fn in {commerce.add_to_cart, commerce.set_cart_item, commerce.swap_cart_item,
+              commerce.view_cart, commerce.preview_order, commerce.place_order}:
+        kwargs["group_id"] = request.state.group_id
     try:
         return await run_in_threadpool(fn, uid, **kwargs)
     except commerce.CommerceError as exc:

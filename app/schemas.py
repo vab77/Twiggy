@@ -74,6 +74,10 @@ class Checkout(Input):
     confirm_high_value: bool = Field(default=False, strict=True)
 
 
+class GroupJoin(Input):
+    invite_token: Annotated[str, Field(min_length=1, max_length=128)]
+
+
 class ChatInput(Input):
     seen_revision: Annotated[str, Field(max_length=64)] | None = None
     message: Annotated[str, Field(min_length=1, max_length=2000)]

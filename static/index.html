@@ -118,6 +118,14 @@
                   </button>
                 </div>
               </div>
+              <section id="context-suggestions" class="context-suggestions" hidden>
+                <div class="context-heading">
+                  <div><small id="context-condition"></small><h3 id="context-title"></h3></div>
+                  <button id="context-refresh" class="round-action" type="button" title="Refresh suggestions" aria-label="Refresh suggestions"><i data-icon="sparkles"></i></button>
+                </div>
+                <div id="context-list" class="context-list"></div>
+                <small class="context-source">Approximate location · Weather by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a></small>
+              </section>
               <div
                 id="messages"
                 role="log"
@@ -134,6 +142,10 @@
                   maxlength="2000"
                   placeholder="Message Genie…"
                 ></textarea>
+                <select id="voice-language" class="voice-language" aria-label="Voice language" title="Voice language">
+                  <option value="en-IN">EN</option>
+                  <option value="hi-IN">हिंदी</option>
+                </select>
                 <button
                   type="button"
                   id="voice"
@@ -169,6 +181,10 @@
                 </div>
                 <span class="count" id="bag-count">0 items</span>
               </header>
+              <div id="group-status" class="group-status" hidden></div>
+              <button id="group-button" class="group-button" type="button">
+                <i data-icon="users"></i><span>Start a group order</span>
+              </button>
               <div id="cart-content" aria-live="polite"></div>
             </section>
             <button class="prefs-card" id="profile-button">
@@ -329,6 +345,29 @@
         <p id="email-label" class="muted"></p>
         <button class="secondary full-width" id="logout">Sign out</button>
       </div>
+    </dialog>
+    <dialog id="group-dialog">
+      <header class="dialog-head">
+        <div><small>SHARED CART</small><h2>Group order</h2></div>
+        <button type="button" class="round-action close-dialog" aria-label="Close"><i data-icon="x"></i></button>
+      </header>
+      <div id="group-current" hidden>
+        <p id="group-description" class="muted"></p>
+        <label>Invite link<div class="invite-row"><input id="group-link" readonly /><button type="button" class="secondary" id="copy-group-link" aria-label="Copy invite link" title="Copy invite link"><i data-icon="copy"></i></button></div></label>
+        <div class="group-actions">
+          <button type="button" class="secondary" id="leave-group">Leave group</button>
+          <button type="button" class="secondary" id="end-group" hidden>End group</button>
+        </div>
+      </div>
+      <div id="group-start">
+        <p class="muted">Start a shared cart, then send friends the invite link. Everyone can add items; only you can place the order.</p>
+        <button type="button" class="primary full-width" id="create-group">Start group order</button>
+        <form id="join-group-form" class="join-group-form">
+          <label>Have an invite link?<input name="invite" type="url" placeholder="Paste group invite link" required /></label>
+          <button type="submit" class="secondary full-width">Join group</button>
+        </form>
+      </div>
+      <p class="form-error" id="group-error" role="alert"></p>
     </dialog>
     <div id="toast" class="toast" role="status" hidden></div>
   </body>

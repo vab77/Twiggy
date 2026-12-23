@@ -115,6 +115,20 @@ def test_requested_filter_parsing():
     assert fields["max_eta_minutes"] == 30
 
 
+def test_hinglish_and_hindi_script_order_parsing():
+    assert request("bhai do paneer tikka order karo, kam teekha") == {
+        "quantity": 2,
+        "allergens": [],
+        "max_spice": 2,
+        "query": "paneer tikka",
+    }
+    assert request("मुझे एक डोसा चाहिए") == {
+        "quantity": 1,
+        "allergens": [],
+        "query": "dosa",
+    }
+
+
 def test_model_only_proposes_discovery(chat, monkeypatch):
     send, uid, calls = chat
 
@@ -129,6 +143,38 @@ def test_model_only_proposes_discovery(chat, monkeypatch):
     assert "add_to_cart" not in calls
     assert send("yes")[0] == "preview"
     assert commerce.list_orders(uid)["orders"] == []
+
+
+def test_group_member_chat_adds_to_shared_cart_without_checkout(chat):
+    _, host_uid, _ = chat
+    profile = {"diet": "veg", "allergens": [], "budget": 5000, "city": "Bengaluru"}
+    friend_uid = commerce.authenticate(commerce.create_eval_user(profile))
+    invite = commerce.create_group(host_uid)
+    group_id = invite["group_id"]
+    commerce.join_group(friend_uid, invite["invite_token"])
+    calls = []
+
+    class Session:
+        async def call_tool(self, name, args):
+            calls.append(name)
+            if name in {"add_to_cart", "set_cart_item", "swap_cart_item", "view_cart", "preview_order", "place_order"}:
+                args["group_id"] = group_id
+            try:
+                result = getattr(commerce, name)(friend_uid, **args)
+                return SimpleNamespace(isError=False, structuredContent=result)
+            except commerce.CommerceError as exc:
+                return SimpleNamespace(
+                    isError=True,
+                    content=[SimpleNamespace(type="text", text=f"{exc.code} {exc.message}")],
+                )
+
+    turn = Turn({}, profile, Session(), asyncio.Queue())
+    outcome, reply = asyncio.run(turn.run("order one dosa"))
+    assert outcome == "group_cart" and "host" in reply.lower()
+    assert commerce.view_cart(friend_uid, group_id)["items"]
+    assert commerce.view_cart(friend_uid)["items"] == []
+    assert commerce.list_orders(friend_uid)["orders"] == []
+    assert "preview_order" in calls and "place_order" not in calls
 
 
 def test_time_and_budget_caps_in_either_order():

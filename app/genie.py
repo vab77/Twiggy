@@ -103,6 +103,14 @@ class Turn:
         try:
             preview = await self.call("preview_order")
         except ToolError as exc:
+            if "group_host_only" in str(exc):
+                self.cart = await self.call("view_cart")
+                if not self.cart["items"]:
+                    return "clarify", "The shared cart is empty. What would you like to add?"
+                return "group_cart", (
+                    f"Added to the shared cart: {line_list(self.cart)}. "
+                    f"Shared total ₹{self.cart['total']}. The host will review and confirm the order."
+                )
             if "empty_cart" not in str(exc):
                 raise
             self.cart = await self.call("view_cart")
@@ -443,7 +451,7 @@ class Turn:
         return await self.select(req, browse=browse)
 
 
-async def stream_turn(message: str, state: dict, token: str, mcp_url: str, profile: dict):
+async def stream_turn(message: str, state: dict, token: str, mcp_url: str, profile: dict, group_id=None):
     """Emit trace and reply as SSE-ready events; done.state is server-only."""
     events = asyncio.Queue(maxsize=32)
 
@@ -457,7 +465,8 @@ async def stream_turn(message: str, state: dict, token: str, mcp_url: str, profi
             async with (
                 asyncio.timeout(60),
                 httpx.AsyncClient(
-                    headers={"Authorization": f"Bearer {token}"}, timeout=12, trust_env=False
+                    headers={"Authorization": f"Bearer {token}", **({"X-Group-ID": group_id} if group_id else {})},
+                    timeout=12, trust_env=False
                 ) as http,
             ):
                 async with streamable_http_client(mcp_url, http_client=http) as (reader, writer, _):
