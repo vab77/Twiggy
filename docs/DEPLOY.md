@@ -19,6 +19,9 @@ cd twiggy
 umask 077
 read -rp 'Public DNS hostname: ' TWIGGY_HOST
 printf 'TWIGGY_HOST=%s\n' "$TWIGGY_HOST" > .env
+read -rsp 'OpenAI API key: ' OPENAI_API_KEY
+printf '\nOPENAI_API_KEY=%s\nOPENAI_MODEL=gpt-4o-mini\n' "$OPENAI_API_KEY" >> .env
+unset OPENAI_API_KEY
 sudo docker compose config --quiet
 sudo docker compose up --build -d
 sudo docker compose ps
@@ -29,7 +32,7 @@ Supply the bare hostname in `.env`. Compose derives `TWIGGY_PUBLIC_ORIGIN=https:
 
 Caddy obtains and renews a certificate after DNS resolves to the host and ports 80 and 443 are reachable. Retain the `database`, `certificates`, and `caddy_config` volumes across updates. A single running app instance owns the SQLite volume. [Caddy automatic HTTPS](https://caddyserver.com/docs/automatic-https)
 
-The built-in ordering agent can run with no model key. To enable the optional language interpreter, set `GENIE_MODEL`, `GENIE_MODEL_KEY` and the provider's HTTPS `GENIE_MODEL_BASE_URL` in the private `.env`, then run `sudo docker compose up -d`. Enabling a hosted model sends unrecognized food requests to that provider and may incur charges.
+OpenAI is required for every normal planning turn. The Compose configuration requires `OPENAI_API_KEY`, defaults `OPENAI_MODEL` to `gpt-4o-mini`, and uses `https://api.openai.com/v1` unless `OPENAI_BASE_URL` is set. Keep the key in the private `.env`; model requests may incur charges.
 
 On a managed build network that uses a private TLS trust anchor, obtain the approved PEM CA bundle from your administrator. The image supports a build-only secret. Run `sudo docker build --secret id=build_ca_bundle,src=/path/to/trusted-ca.pem -t twiggy-app .`, then `sudo docker compose up -d --no-build`. The runtime image excludes the certificate.
 

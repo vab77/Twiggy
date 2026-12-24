@@ -7,17 +7,21 @@ import pytest
 
 from app import commerce
 from app.genie import ToolError, Turn
+from app.interpret import OpenAIUnavailable, interpret
 from app.language import request
 
 
 @pytest.fixture
 def chat(tmp_path, monkeypatch):
     monkeypatch.setenv("TWIGGY_DB", str(tmp_path / "chat.sqlite3"))
-    monkeypatch.delenv("GENIE_MODEL_KEY", raising=False)
-    monkeypatch.delenv("GENIE_MODEL", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     commerce.initialize()
+    async def no_interpret(_message):
+        return None
+
+    monkeypatch.setattr("app.genie.interpret", no_interpret)
     profile = {"diet": "veg", "allergens": [], "budget": 5000, "city": "Bengaluru"}
-    uid = commerce.authenticate(commerce.create_eval_user(profile))
+    uid = commerce.authenticate(commerce.signup("chat@example.test", "ten-characters", profile))
     history = {}
     calls = []
 
@@ -145,6 +149,44 @@ def test_model_only_proposes_discovery(chat, monkeypatch):
     assert commerce.list_orders(uid)["orders"] == []
 
 
+@pytest.mark.parametrize(
+    "message,period",
+    [
+        ("suggest me lunch", "lunch"),
+        ("dinner", "dinner"),
+        ("what should I have for lunch?", "lunch"),
+        ("suggest something for dinner", "dinner"),
+        ("help me pick dinner", "dinner"),
+    ],
+)
+def test_meal_period_suggestions_use_eligible_catalogue_items(chat, message, period):
+    send, uid, calls = chat
+    outcome, reply = send(message)
+    assert outcome == "recommend" and reply.startswith(f"For {period},")
+    assert "search_restaurants" in calls
+    assert commerce.view_cart(uid)["items"] == []
+    assert send("yes")[0] == "preview"
+    assert commerce.view_cart(uid)["items"]
+
+
+def test_openai_key_is_required(monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    with pytest.raises(OpenAIUnavailable, match="OPENAI_API_KEY"):
+        asyncio.run(interpret("order a dosa"))
+
+
+def test_openai_unavailable_stops_planning(chat, monkeypatch):
+    send, uid, calls = chat
+
+    async def unavailable(_message):
+        raise OpenAIUnavailable("OpenAI is unavailable.")
+
+    monkeypatch.setattr("app.genie.interpret", unavailable)
+    outcome, reply = send("order dosa")
+    assert outcome == "model_unavailable" and "OpenAI is unavailable" in reply
+    assert not calls and not commerce.view_cart(uid)["items"]
+
+
 def test_group_member_chat_adds_to_shared_cart_without_checkout(chat):
     _, host_uid, _ = chat
     profile = {"diet": "veg", "allergens": [], "budget": 5000, "city": "Bengaluru"}
@@ -175,6 +217,33 @@ def test_group_member_chat_adds_to_shared_cart_without_checkout(chat):
     assert commerce.view_cart(friend_uid)["items"] == []
     assert commerce.list_orders(friend_uid)["orders"] == []
     assert "preview_order" in calls and "place_order" not in calls
+
+
+def test_guest_checkout_gate_keeps_pending_confirmation(chat):
+    _, _, _ = chat
+    profile = {"diet": "veg", "allergens": [], "budget": 5000, "city": "Bengaluru"}
+    guest_uid = commerce.authenticate(commerce.create_eval_user(profile))
+    commerce.add_to_cart(guest_uid, "D0001")
+    preview = commerce.preview_order(guest_uid)
+    history = {"pending": {"kind": "checkout", "id": preview["confirmation_id"], "extra": False}}
+
+    class Session:
+        async def call_tool(self, name, args):
+            try:
+                result = getattr(commerce, name)(guest_uid, **args)
+                return SimpleNamespace(isError=False, structuredContent=result)
+            except commerce.CommerceError as exc:
+                return SimpleNamespace(
+                    isError=True,
+                    content=[SimpleNamespace(type="text", text=f"{exc.code} {exc.message}")],
+                )
+
+    turn = Turn(history, profile, Session(), asyncio.Queue())
+    outcome, reply = asyncio.run(turn.run("yes"))
+    assert outcome == "account_required" and "Create an account" in reply
+    assert turn.state["pending"]["id"] == preview["confirmation_id"]
+    assert commerce.view_cart(guest_uid)["total"] == 343
+    assert commerce.list_orders(guest_uid)["orders"] == []
 
 
 def test_time_and_budget_caps_in_either_order():

@@ -71,12 +71,26 @@ def _hash(password, salt, rounds):
     return hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), rounds).hex()
 
 
-def signup(email, password, profile):
+def signup(email, password, profile, uid=None):
     name = _email(email)
     if not isinstance(password, str) or not 10 <= len(password) <= 256:
         raise CommerceError("invalid_password", "Use a password of 10–256 characters.")
     salt = secrets.token_hex(16)
-    return _create(profile, name, f"{ROUNDS}:{salt}:{_hash(password, salt, ROUNDS)}")
+    password_hash = f"{ROUNDS}:{salt}:{_hash(password, salt, ROUNDS)}"
+    if uid is None:
+        return _create(profile, name, password_hash)
+    clean = profile_fields(profile)
+    with transaction(write=True) as db:
+        user = account(db, uid)
+        if user["email"] is not None:
+            raise CommerceError("account_exists", "This session already belongs to a registered account.", 409)
+        if db.execute("SELECT 1 FROM users WHERE email=?", (name,)).fetchone():
+            raise CommerceError("email_in_use", "This email is already registered.", 409)
+        db.execute("UPDATE users SET email=?,password_hash=?,profile=? WHERE id=?",
+                   (name, password_hash, json.dumps(clean), uid))
+        db.execute("DELETE FROM guest_expiry WHERE user_id=?", (uid,))
+        db.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
+        return _session(db, uid)
 
 
 def login(email, password):

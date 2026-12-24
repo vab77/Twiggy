@@ -6,11 +6,13 @@ Start the server using the project README. From the repository root, run:
 .venv/bin/python evals/run.py --base-url http://127.0.0.1:8000 --output evals/results.json
 ```
 
-Each of the 40 rows in the supplied fixture gets a fresh user via `/api/eval/token`. The client sends its exact text to `/api/chat`, which opens an authenticated HTTP MCP session. The evaluator reads cart and order state through the REST API, checks items against the original dish and restaurant fixtures, and sends an explicit “yes” after eligible previews. The result includes the first reply, tool call sequence, outcomes and failures per row. Cases include repeated prompts across different cities and profiles.
+Set `OPENAI_API_KEY` before starting the server; OpenAI inference is required for every normal planning turn.
+
+Each of the 40 rows in the supplied fixture gets a fresh disposable registered account. The client sends its exact text to `/api/chat`, which opens an authenticated HTTP MCP session. The evaluator reads cart and order state through the REST API, checks items against the original dish and restaurant fixtures, and sends an explicit “yes” after eligible previews. The result includes the first reply, tool call sequence, outcomes and failures per row. Cases include repeated prompts across different cities and profiles. Guest tokens remain available for browsing and previews, but cannot place orders.
 
 **Task success** requires the expected clarification, safe refusal or eligible preview. A preview must identify each item and total, create zero orders before consent, and place exactly the previewed order after consent. Unavailable meals that were expected to reach a preview count as failures. A nonzero exit status signals at least one failed sample or supplemental check.
 
-**Constraint violations** count observed cart or order breaches of diet, allergens, budget, availability, the sample spice/ETA rule, premature placement and mismatched confirmation. A case can fail to fulfill the request with zero constraint violations. **Tool calls** count started commerce MCP calls, including follow-up turns. **Latency** measures elapsed time for all chat requests in each task, excluding provisioning and evaluator reads. **Cost** covers model inference. A deterministic run incurs zero model charges. Model-assisted runs report unknown cost.
+**Constraint violations** count observed cart or order breaches of diet, allergens, budget, availability, the sample spice/ETA rule, premature placement and mismatched confirmation. A case can fail to fulfill the request with zero constraint violations. **Tool calls** count started commerce MCP calls, including follow-up turns. **Latency** measures elapsed time for all chat requests in each task, excluding provisioning and evaluator reads. Reports include OpenAI prompt/completion tokens. To estimate USD, set `OPENAI_INPUT_USD_PER_1M` and `OPENAI_OUTPUT_USD_PER_1M` to the current rates for the configured model; without both rates, estimated cost is `null` rather than a misleading zero.
 
 ## Fixture coverage
 

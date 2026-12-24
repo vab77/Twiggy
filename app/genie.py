@@ -7,12 +7,14 @@ import json
 import logging
 import re
 from contextlib import suppress
+from typing import TypedDict
 
 import httpx
+from langgraph.graph import END, START, StateGraph
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
-from .interpret import configured, interpret
+from .interpret import ModelInterpretation, OpenAIUnavailable, interpret
 from .language import WORDS, normalize, quantity, request
 from .policy import CommerceError, merge_constraints, restrictions, violation
 
@@ -33,6 +35,30 @@ YES = {
 NO = {"no", "no thanks", "no thank you", "nahi", "stop", "never mind", "nevermind"}
 HARD = {"diet", "allergens", "max_total", "max_eta_minutes"}
 FILTER = {"diet", "allergens", "max_eta_minutes", "min_spice", "max_spice", "cuisine"}
+MEAL_SUGGESTIONS = {
+    "breakfast": ["dosa", "idli", "upma", "paratha"],
+    "lunch": ["thali", "biryani", "dosa", "noodles"],
+    "dinner": ["noodles", "thali", "dosa", "biryani"],
+    "evening": ["chaat", "vada", "pav bhaji", "dabeli"],
+}
+MEAL_REQUEST = re.compile(
+    r"^(?:(?:(?:please\s+)?(?:suggest|recommend|show|find|pick)(?:\s+me)?"
+    r"(?:\s+(?:something|a meal|some food|some options?|some ideas?))?|give me|help me(?: pick)?)\s+(?:for\s+)?"
+    r"|what(?:'s| is)\s+(?:good\s+)?(?:to eat\s+)?for\s+"
+    r"|what\s+(?:should|can|could)\s+i\s+(?:have|eat)\s+for\s+"
+    r"|(?:i'm|i am)\s+(?:hungry for|in the mood for)\s+)?"
+    r"(breakfast|lunch|dinner|evening)(?:\s+(?:ideas?|options?|suggestions?))?(?:\s+please)?[?!.]?$"
+)
+
+
+class AgentState(TypedDict, total=False):
+    turn: Turn
+    raw_message: str
+    message: str
+    pending: dict
+    model_idea: str | None
+    outcome: str
+    reply: str
 
 
 class ToolError(Exception):
@@ -56,6 +82,7 @@ class Turn:
         self.cart = None
         self.order = None
         self.model_attempted = False
+        self.model_usage = {"prompt_tokens": 0, "completion_tokens": 0}
 
     async def call(self, name, **args):
         await self.events.put(dict(type="tool", name=name, status="start", summary=""))
@@ -150,6 +177,13 @@ class Turn:
                     "place_order", confirmation_id=pending["id"], confirm_high_value=kind == "high_value"
                 )
             except ToolError as exc:
+                if "account_required" in str(exc):
+                    self.state["pending"] = pending
+                    self.cart = await self.call("view_cart")
+                    return (
+                        "account_required",
+                        "Create an account or sign in to place this order. Your cart is saved; after signing in, confirm again.",
+                    )
                 if (
                     kind == "checkout"
                     and pending["extra"]
@@ -268,6 +302,15 @@ class Turn:
         await self.add(req, dish["id"])
         return await self.preview()
 
+    async def suggest_for_period(self, period, req):
+        for query in MEAL_SUGGESTIONS[period]:
+            outcome, reply = await self.select({**req, "query": query}, browse=True)
+            if outcome == "recommend":
+                return outcome, f"For {period}, {reply}"
+            if outcome != "unavailable":
+                return outcome, reply
+        return "unavailable", f"I couldn't find an eligible {period} suggestion for your saved preferences. What else sounds good?"
+
     async def edit(self, msg, action):
         self.cart = await self.call("view_cart")
         if not self.cart["items"]:
@@ -349,16 +392,10 @@ class Turn:
         return await self.preview()
 
     async def run(self, message):
-        msg = normalize(message).strip(" .!?")
-        pending = self.state.pop("pending", {})
-        if msg in YES or (
-            pending.get("kind") == "suggest" and msg in {"add it", "add this", "add to cart"}
-        ):
-            return await self.consent(pending)
-        if msg in NO:
-            return "declined", "Okay. Your cart is available if you want to edit it later."
-        if re.search(r"\b(?:do not|don.t|dont|never) (?:place|order|add|confirm|cancel)\b", msg):
-            return "declined", "Okay. Your cart and orders are available to review."
+        result = await _AGENT_GRAPH.ainvoke({"turn": self, "raw_message": message})
+        return result["outcome"], result["reply"]
+
+    async def plan(self, message, msg, pending, model_idea):
         if msg in {"use my saved profile only", "start a new search", "start over"}:
             self.state.pop("limits", None)
             self.state.pop("unverified", None)
@@ -436,19 +473,102 @@ class Turn:
         if req.get("compound"):
             return "clarify", "Let's choose one dish at a time. Which would you like to start with?"
         if not (set(req) - {"quantity", "allergens"}) and not req["allergens"]:
-            # Ambiguity is never resolved by a guessed mutation. A model may
-            # propose a limited food search, which requires its own approval.
-            self.model_attempted = configured()
-            idea = await interpret(message)
-            if idea:
-                interpreted = request(idea)
+            meal_match = MEAL_REQUEST.fullmatch(msg)
+            if meal_match:
+                return await self.suggest_for_period(meal_match[1], req)
+            if model_idea:
+                interpreted = request(model_idea)
                 self.state["pending"] = {"kind": "interpret", "req": interpreted}
-                return "clarify", f"Would you like me to search for {idea} using your saved profile?"
+                return "clarify", f"Would you like me to search for {model_idea} using your saved profile?"
             return "clarify", "What dish, cuisine or spice level are you in the mood for?"
         browse = bool(
             re.match(r"(?:can you (?:find|recommend|show)|find|recommend|suggest|show|list|what)\b", msg)
         )
         return await self.select(req, browse=browse)
+
+
+async def _prepare_turn(state: AgentState):
+    turn = state["turn"]
+    return {
+        "message": normalize(state["raw_message"]).strip(" .!?"),
+        "pending": turn.state.pop("pending", {}),
+    }
+
+
+def _route_turn(state: AgentState):
+    message = state["message"]
+    pending = state["pending"]
+    if message in YES or (
+        pending.get("kind") == "suggest" and message in {"add it", "add this", "add to cart"}
+    ):
+        return "consent"
+    if message in NO or re.search(
+        r"\b(?:do not|don.t|dont|never) (?:place|order|add|confirm|cancel)\b", message
+    ):
+        return "decline"
+    return "plan"
+
+
+async def _consent_node(state: AgentState):
+    outcome, reply = await state["turn"].consent(state["pending"])
+    return {"outcome": outcome, "reply": reply}
+
+
+async def _openai_node(state: AgentState):
+    turn = state["turn"]
+    turn.model_attempted = True
+    try:
+        result = await interpret(state["raw_message"])
+        if isinstance(result, ModelInterpretation):
+            turn.model_usage = {
+                "prompt_tokens": result.prompt_tokens,
+                "completion_tokens": result.completion_tokens,
+            }
+            return {"model_idea": result.suggestion}
+        return {"model_idea": result}
+    except OpenAIUnavailable as exc:
+        return {"outcome": "model_unavailable", "reply": str(exc)}
+
+
+def _route_openai(state: AgentState):
+    return "finish" if "outcome" in state else "plan"
+
+
+async def _decline_node(state: AgentState):
+    reply = (
+        "Okay. Your cart is available if you want to edit it later."
+        if state["message"] in NO
+        else "Okay. Your cart and orders are available to review."
+    )
+    return {"outcome": "declined", "reply": reply}
+
+
+async def _plan_node(state: AgentState):
+    outcome, reply = await state["turn"].plan(
+        state["raw_message"], state["message"], state["pending"], state["model_idea"]
+    )
+    return {"outcome": outcome, "reply": reply}
+
+
+def _build_agent_graph():
+    graph = StateGraph(AgentState)
+    graph.add_node("prepare", _prepare_turn)
+    graph.add_node("consent", _consent_node)
+    graph.add_node("decline", _decline_node)
+    graph.add_node("openai", _openai_node)
+    graph.add_node("plan", _plan_node)
+    graph.add_edge(START, "prepare")
+    graph.add_conditional_edges("prepare", _route_turn, {
+        "consent": "consent", "decline": "decline", "plan": "openai",
+    })
+    graph.add_conditional_edges("openai", _route_openai, {"plan": "plan", "finish": END})
+    graph.add_edge("consent", END)
+    graph.add_edge("decline", END)
+    graph.add_edge("plan", END)
+    return graph.compile()
+
+
+_AGENT_GRAPH = _build_agent_graph()
 
 
 async def stream_turn(message: str, state: dict, token: str, mcp_url: str, profile: dict, group_id=None):
@@ -490,6 +610,7 @@ async def stream_turn(message: str, state: dict, token: str, mcp_url: str, profi
                 outcome=outcome,
                 state=turn.state if turn else {k: v for k, v in state.items() if k != "pending"},
                 planner="model_assisted" if turn and turn.model_attempted else "deterministic",
+                model_usage=turn.model_usage if turn else {"prompt_tokens": 0, "completion_tokens": 0},
                 cart=turn.cart if turn else None,
                 order=turn.order if turn else None,
             )

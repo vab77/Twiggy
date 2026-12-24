@@ -172,8 +172,9 @@ def eval_token(profile: Profile):
 
 
 @app.post("/api/auth/signup", status_code=201)
-def signup(form: Signup):
-    return {"token": c.signup(form.email, form.password.get_secret_value(), form.profile.model_dump())}
+def signup(form: Signup, request: Request):
+    guest_uid = c.authenticate(bearer(request)) if bearer(request) else None
+    return {"token": c.signup(form.email, form.password.get_secret_value(), form.profile.model_dump(), uid=guest_uid)}
 
 
 @app.post("/api/auth/login")

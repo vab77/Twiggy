@@ -14,9 +14,9 @@ services:
       TWIGGY_DB: /var/lib/twiggy/twiggy.sqlite3
       TWIGGY_PUBLIC_ORIGIN: https://${TWIGGY_HOST:?Set TWIGGY_HOST to the public DNS hostname}
       FORWARDED_ALLOW_IPS: 172.29.42.2
-      GENIE_MODEL: ${GENIE_MODEL:-}
-      GENIE_MODEL_KEY: ${GENIE_MODEL_KEY:-}
-      GENIE_MODEL_BASE_URL: ${GENIE_MODEL_BASE_URL:-https://api.openai.com/v1}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:?Set OPENAI_API_KEY in the shell or .env file}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
     volumes:
       - database:/var/lib/twiggy
     networks:

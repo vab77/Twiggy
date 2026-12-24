@@ -610,13 +610,17 @@ async function sendMessage(input, revision = seenRevision) {
           preview: "Confirm order",
           high_value: "Confirm total again",
           confirm_cancel: "Confirm cancellation",
+          account_required: "Create account to continue",
         };
         if (prompts[event.outcome]) {
           const actions = el("div", "chat-actions");
           actions.append(
-            action(prompts[event.outcome], "small-btn", () =>
-              sendMessage("yes", promptRevision),
-            ),
+            action(prompts[event.outcome], "small-btn", () => {
+              if (event.outcome === "account_required") {
+                $("#account-button").click();
+                showAuth("signup");
+              } else sendMessage("yes", promptRevision);
+            }),
             action("No thanks", "small-btn", () =>
               sendMessage("no", promptRevision),
             ),
@@ -823,7 +827,7 @@ $("#auth-form").addEventListener("submit", async (e) => {
     const result = await request("/api/auth/" + authMode, {
       method: "POST",
       body,
-      auth: false,
+      auth: authMode === "signup" && !!token && !profile.email,
     });
     resetSession();
     setToken(result.token);

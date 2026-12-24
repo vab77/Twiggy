@@ -1,8 +1,9 @@
-"""Optional language model for clarifying unrecognised food searches."""
+"""Required OpenAI interpretation for each LangGraph planning turn."""
 
 import json
 import logging
 import os
+from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 import httpx
@@ -19,17 +20,26 @@ class Suggestion(BaseModel):
     cuisine: str = Field(default="", max_length=40)
 
 
-def configured() -> bool:
-    return bool(os.getenv("GENIE_MODEL_KEY") and os.getenv("GENIE_MODEL"))
+class OpenAIUnavailable(RuntimeError):
+    pass
 
 
-async def interpret(message: str) -> str | None:
+@dataclass(frozen=True)
+class ModelInterpretation:
+    suggestion: str | None
+    prompt_tokens: int
+    completion_tokens: int
+
+
+async def interpret(message: str) -> ModelInterpretation:
     """Return only an allowlisted food phrase that needs explicit approval."""
-    key = os.getenv("GENIE_MODEL_KEY")
-    model = os.getenv("GENIE_MODEL")
-    url = os.getenv("GENIE_MODEL_BASE_URL", "https://api.openai.com/v1").rstrip("/")
-    if not key or not model or urlsplit(url).scheme != "https":
-        return None
+    key = os.getenv("OPENAI_API_KEY")
+    model = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+    url = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
+    if not key:
+        raise OpenAIUnavailable("Set OPENAI_API_KEY to use Genie.")
+    if urlsplit(url).scheme != "https":
+        raise OpenAIUnavailable("OPENAI_BASE_URL must use HTTPS.")
     prompt = (
         "Map the user's food preference to a dish or cuisine they might mean. "
         "If unclear return empty strings. Return JSON with only dish and cuisine strings. "
@@ -56,12 +66,20 @@ async def interpret(message: str) -> str | None:
                 },
             )
             response.raise_for_status()
-            data = response.json()["choices"][0]["message"]["content"]
+            payload = response.json()
+            data = payload["choices"][0]["message"]["content"]
             result = Suggestion.model_validate(json.loads(data))
+            usage = payload.get("usage", {})
         dish = result.dish.strip().lower()
         if dish and all(w in FOOD for w in dish.split()):
-            return dish
-        return next((c for c in CUISINES.values() if c.lower() == result.cuisine.lower()), None)
-    except (httpx.HTTPError, ValueError, TypeError, IndexError, KeyError, ValidationError):
+            suggestion = dish
+        else:
+            suggestion = next((c for c in CUISINES.values() if c.lower() == result.cuisine.lower()), None)
+        return ModelInterpretation(
+            suggestion,
+            int(usage.get("prompt_tokens", 0)),
+            int(usage.get("completion_tokens", 0)),
+        )
+    except (httpx.HTTPError, ValueError, TypeError, IndexError, KeyError, ValidationError) as exc:
         logger.warning("Food interpretation unavailable")
-        return None
+        raise OpenAIUnavailable("OpenAI is unavailable. Check OPENAI_API_KEY and try again.") from exc

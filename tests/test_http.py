@@ -1,5 +1,6 @@
 """Exercise the same auth and SDK transport dispatch paths used by remote clients."""
 import itertools
+import secrets
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,6 +12,10 @@ from app.main import app
 def client(tmp_path_factory):
     with pytest.MonkeyPatch.context() as mp:
         mp.setenv("TWIGGY_DB", str(tmp_path_factory.mktemp("api") / "commerce.sqlite3"))
+        async def no_interpret(_message):
+            return None
+
+        mp.setattr("app.genie.interpret", no_interpret)
         with TestClient(app, base_url="http://127.0.0.1:8000") as session:
             yield session
 
@@ -20,6 +25,17 @@ def auth(client):
                                               "city": "Bengaluru", "budget": 500})
     assert res.status_code == 200
     return {"Authorization": "Bearer " + res.json()["token"], "Accept": "application/json, text/event-stream"}
+
+
+def registered_auth(client, profile=None):
+    response = client.post("/api/auth/signup", json={
+        "email": f"http-{secrets.token_hex(8)}@example.test",
+        "password": "valid-password-123",
+        "profile": profile or {"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500},
+    })
+    assert response.status_code == 201
+    return {"Authorization": "Bearer " + response.json()["token"],
+            "Accept": "application/json, text/event-stream"}
 
 
 ids = itertools.count(1)
@@ -38,7 +54,7 @@ def tool(client, headers, name, **arguments):
 
 
 def test_remote_tool_contract_and_isolation(client):
-    alice, bob = auth(client), auth(client)
+    alice, bob = registered_auth(client), auth(client)
     assert rpc(client, {}, "tools/list", {}).status_code == 401
     schema = rpc(client, alice, "tools/list", {}).json()["result"]["tools"]
     assert len(schema) >= 8
@@ -70,8 +86,34 @@ def test_rest_filters_profile_and_revocation(client):
     assert client.get("/api/me", headers=headers).status_code == 401
 
 
+def test_guest_checkout_requires_signup_and_upgrade_keeps_cart(client):
+    from app import commerce
+
+    guest = auth(client)
+    guest_uid = commerce.authenticate(guest["Authorization"].split(" ")[1])
+    assert client.post("/api/cart/items", headers=guest, json={"dish_id": "D0001"}).status_code == 200
+    preview = client.post("/api/orders/preview", headers=guest).json()
+    denied = client.post("/api/orders", headers=guest,
+                         json={"confirmation_id": preview["confirmation_id"]})
+    assert denied.status_code == 403 and denied.json()["code"] == "account_required"
+    denied_group = client.post("/api/groups", headers=guest)
+    assert denied_group.status_code == 403 and denied_group.json()["code"] == "account_required"
+    upgraded = client.post("/api/auth/signup", headers=guest, json={
+        "email": "checkout-upgrade@example.test",
+        "password": "valid-password-123",
+        "profile": {"city": "Bengaluru", "diet": "veg", "allergens": ["peanut"], "budget": 500},
+    })
+    assert upgraded.status_code == 201
+    registered = {"Authorization": "Bearer " + upgraded.json()["token"]}
+    assert commerce.authenticate(upgraded.json()["token"]) == guest_uid
+    assert client.get("/api/cart", headers=registered).json()["total"] == 343
+    placed = client.post("/api/orders", headers=registered,
+                         json={"confirmation_id": preview["confirmation_id"]})
+    assert placed.status_code == 201 and placed.json()["total"] == 343
+
+
 def test_group_order_routes_are_member_scoped(client):
-    host, friend = auth(client), auth(client)
+    host, friend = registered_auth(client), auth(client)
     for headers in (host, friend):
         assert client.patch("/api/me", headers=headers, json={"budget": 1000}).status_code == 200
     assert client.post("/api/cart/items", headers=host, json={"dish_id": "D0001"}).status_code == 200

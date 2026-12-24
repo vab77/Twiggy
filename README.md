@@ -10,10 +10,12 @@ Install Python 3.11 or 3.12 and [uv](https://docs.astral.sh/uv/getting-started/i
 
 ```sh
 uv sync --locked --python 3.11
-.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+cp -n .env.example .env
+# Set OPENAI_API_KEY in .env before starting the server.
+uv run --locked --env-file .env --python 3.11 -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Open **http://127.0.0.1:8000**. The first request can use a guest session. Use the account icon to register for persistent order history. In **Food preferences**, select your delivery city, diet, allergens and budget. An optional latitude and longitude set the delivery point for ETA. A street address alone uses the city's centre for the estimate. Local state lives in `data/twiggy.sqlite3`.
+Open **http://127.0.0.1:8000**. Guests can browse, build a cart and preview an order. Create an account or sign in to place it; creating an account from a guest session preserves that cart and preview. In **Food preferences**, select your delivery city, diet, allergens and budget. An optional latitude and longitude set the delivery point for ETA. A street address alone uses the city's centre for the estimate. Local state lives in `data/twiggy.sqlite3`.
 
 For a walkthrough, select Bengaluru, Vegetarian and Peanut, set the budget to ₹1,500, then try:
 
@@ -33,7 +35,7 @@ The welcome panel suggests catalogue items for the current India-local meal peri
 
 ## Connect a remote MCP client
 
-Use **Streamable HTTP** at `/mcp`. Each request requires the user's bearer token. The evaluator endpoint accepts a profile, creates a fresh isolated user, and returns an opaque 24-hour token. The examples below use a local server. Set `BASE` to your public HTTPS origin for a deployment.
+Use **Streamable HTTP** at `/mcp`. Each request requires the user's bearer token. The evaluator endpoint accepts a profile and returns an isolated guest token for browsing and preview; a registered account is required to place an order. The examples below use a local server. Set `BASE` to your public HTTPS origin for a deployment.
 
 ```sh
 BASE=http://127.0.0.1:8000
@@ -57,13 +59,13 @@ For an interactive session, start `npx --yes @modelcontextprotocol/inspector@0.2
 | `place_order` | Redeem the confirmation after consent. Above ₹2,000, the first attempt returns a second-confirmation request. Ask the user again, then retry with the same ID and `confirm_high_value: true`. |
 | `list_orders`, `track_order`, `cancel_order` | Read your recent orders, follow an order or cancel through ACCEPTED. |
 
-The official Inspector CLI verified tool discovery and structured menu output. Repeat both checks with `.venv/bin/python scripts/inspect_mcp.py`. All MCP tools publish input and output JSON schemas. REST clients can inspect the commerce contract at `/openapi.json`.
+The agent is orchestrated with LangGraph: a typed turn state routes consent and decline locally, and every normal planning turn passes through a required OpenAI node before the deterministic commerce planner. Set `OPENAI_API_KEY` in `.env`; `OPENAI_MODEL` defaults to `gpt-4o-mini`. Without a valid key, chat planning returns an explicit configuration error instead of falling back. Never commit the key. The official Inspector CLI verified tool discovery and structured menu output. Repeat both checks with `.venv/bin/python scripts/inspect_mcp.py`. All MCP tools publish input and output JSON schemas. REST clients can inspect the commerce contract at `/openapi.json`.
 
 ## Evaluation
 
-The checked-in black-box run exercised all 40 supplied rows, covering 13 distinct prompts repeated with different profiles and cities. The script creates a new user for each row, sends the exact prompt through the web agent, checks the cart against the source catalogue and confirms eligible previews through a second chat turn.
+The checked-in `evals/results.json` is a historical deterministic baseline from before OpenAI became mandatory; it is not a current score for the LangGraph/OpenAI agent. Re-run the black-box suite with `OPENAI_API_KEY` configured to measure current model performance, token usage and latency. To estimate USD cost, also set `OPENAI_INPUT_USD_PER_1M` and `OPENAI_OUTPUT_USD_PER_1M` to the current rates for the chosen model; otherwise the cost field is `null`. Each row gets a fresh disposable registered account and the evaluator checks the cart against the source catalogue before confirming eligible previews.
 
-| Metric | Local deterministic agent |
+| Historical baseline metric | Deterministic agent |
 | --- | ---: |
 | Task success | 35/40 (87.5%) |
 | Observed constraint violations | 0 |
@@ -93,6 +95,8 @@ For a free public deployment with persistent orders, use one **Oracle Cloud Alwa
 | `TWIGGY_PUBLIC_ORIGIN` | Exact HTTPS origin for a manually managed deployment. |
 | `TWIGGY_DB` | SQLite file path on persistent storage. |
 | `PORT` | When manually using a port other than 8000, set this **and** Uvicorn's `--port` so the internal authenticated MCP client connects to the correct local server. |
-| `GENIE_MODEL`, `GENIE_MODEL_KEY`, `GENIE_MODEL_BASE_URL` | Optional OpenAI-compatible language interpreter. The URL defaults to the OpenAI v1 API. Only unrecognized search phrasing is sent. An interpreted suggestion requires user approval. |
+| `OPENAI_API_KEY` | Required for normal LangGraph planning turns. Keep it in an ignored `.env` file or injected secret, never in source control. |
+| `OPENAI_MODEL` | OpenAI model name; defaults to `gpt-4o-mini`. |
+| `OPENAI_BASE_URL` | HTTPS API base URL; defaults to `https://api.openai.com/v1`. |
 
 Keep deployment secrets, databases, virtual environments and backups outside the public submission. The supplied JSON and CSV files retain the challenge's original IDs and attribution. See [architecture and walkthrough notes](ARCHITECTURE.md) for transaction boundaries, coverage and limitations.

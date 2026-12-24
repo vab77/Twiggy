@@ -199,6 +199,13 @@ def _group_context(db, uid, group_id, owner_only=False):
     return group
 
 
+def _registered_account(db, uid, action):
+    user = account(db, uid)
+    if not user["email"] or not user["password_hash"]:
+        raise CommerceError("account_required", f"Create an account or sign in before {action}.", 403)
+    return user
+
+
 def authorize_group(uid, group_id):
     if not group_id:
         return None
@@ -211,7 +218,7 @@ def create_group(uid):
     group_id, invite = secrets.token_urlsafe(12), secrets.token_urlsafe(32)
     with transaction(write=True) as db:
         db.execute("DELETE FROM order_groups WHERE created_at<=?", (timestamp() - GROUP_TTL,))
-        user = account(db, uid)
+        user = _registered_account(db, uid, "starting a group order")
         db.execute("""INSERT INTO order_groups
             (id,owner_id,invite_digest,created_at,constraints_json) VALUES (?,?,?,?,?)""",
             (group_id, uid, digest(invite), timestamp(), user["constraints_json"]))
@@ -256,7 +263,6 @@ def leave_group(uid, group_id):
             raise CommerceError("group_host_cannot_leave", "The host must end the group order instead.", 409)
         db.execute("DELETE FROM group_members WHERE group_id=? AND user_id=?", (group_id, uid))
         db.execute("UPDATE order_groups SET revision=revision+1 WHERE id=?", (group_id,))
-        db.execute("DELETE FROM group_previews WHERE group_id=?", (group_id,))
 
 
 def _group_cart_snapshot(db, uid, group):
@@ -446,10 +452,12 @@ def place_order(uid, confirmation_id, confirm_high_value=False, group_id=None):
     with transaction(write=True) as db:
         if group_id:
             group = _group_context(db, uid, group_id, owner_only=True)
+            _registered_account(db, group["owner_id"], "placing an order")
             row = db.execute("""SELECT p.*,g.revision AS cart_revision FROM group_previews p
                 JOIN order_groups g ON g.id=p.group_id WHERE p.group_id=?""", (group_id,)).fetchone()
         else:
             group = None
+            _registered_account(db, uid, "placing an order")
             row = db.execute("""SELECT p.*,u.cart_revision FROM previews p JOIN users u ON p.user_id=u.id
                 WHERE p.user_id=?""", (uid,)).fetchone()
         if (not isinstance(confirmation_id, str) or not 1 <= len(confirmation_id) <= 1024
@@ -461,7 +469,10 @@ def place_order(uid, confirmation_id, confirm_high_value=False, group_id=None):
             raise CommerceError("stale_confirmation", "Cart details changed. Preview your order again.", 409)
         if cart["total"] > 2000 and not (row["first_confirmed"] and confirm_high_value is True):
             if confirm_high_value is False:
-                db.execute("UPDATE previews SET first_confirmed=1 WHERE user_id=?", (uid,))
+                if group_id:
+                    db.execute("UPDATE group_previews SET first_confirmed=1 WHERE group_id=?", (group_id,))
+                else:
+                    db.execute("UPDATE previews SET first_confirmed=1 WHERE user_id=?", (uid,))
             else:
                 raise CommerceError("high_value_not_armed", "First confirm the preview without the high-value flag, then ask the user to approve the total again.", 409)
         else:

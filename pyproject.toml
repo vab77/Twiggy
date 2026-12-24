@@ -6,6 +6,7 @@ requires-python = ">=3.11,<3.13"
 dependencies = [
   "fastapi>=0.129,<1",
   "httpx>=0.28,<0.29",
+  "langgraph>=1.0,<2",
   "mcp>=1.26,<2",
   "uvicorn>=0.41,<1",
 ]
