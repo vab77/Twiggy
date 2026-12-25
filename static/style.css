@@ -97,7 +97,11 @@ svg.icon {
   color: var(--ink);
 }
 .topbar {
-  background: var(--paper);
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: color-mix(in srgb, var(--paper) 94%, transparent);
+  backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--line);
 }
 .topbar-inner {
@@ -200,7 +204,7 @@ nav {
   position: relative;
   overflow: hidden;
   background: #183c2e;
-  border-radius: 21px;
+  border-radius: 12px;
   min-height: 205px;
   display: flex;
   align-items: center;
@@ -229,7 +233,7 @@ nav {
 .hero h1,
 .section-title h1 {
   font: 500 clamp(36px, 4.5vw, 68px) / 1.08 var(--serif);
-  letter-spacing: -2.9px;
+  letter-spacing: 0;
   margin: 11px 0;
 }
 .hero em,
@@ -264,7 +268,7 @@ nav {
 .panel,
 .prefs-card {
   border: 1px solid var(--line);
-  border-radius: 17px;
+  border-radius: 8px;
   background: var(--paper);
 }
 .panel-head {
@@ -285,7 +289,7 @@ nav {
 }
 h2 {
   font-size: 19px;
-  letter-spacing: -0.7px;
+  letter-spacing: 0;
   font-weight: 660;
 }
 .subhead,
@@ -339,6 +343,7 @@ h2 {
 .chat-scroll {
   min-height: 215px;
   max-height: 53vh;
+  background: linear-gradient(180deg, #fffefa 0%, #fbfcf7 100%);
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -425,7 +430,7 @@ h2 {
   gap: 7px;
   border: 1px solid #cbd2c3;
   background: #fff;
-  border-radius: 12px;
+  border-radius: 8px;
   padding: 8px 9px 8px 14px;
   box-shadow: 0 1px 2px #172d1410;
 }
@@ -659,7 +664,7 @@ h2 {
   width: 16px;
 }
 .message {
-  padding: 15px 22px;
+  padding: 12px 22px;
   display: flex;
   gap: 10px;
 }
@@ -683,7 +688,7 @@ h2 {
   overflow-wrap: anywhere;
 }
 .message.user .message-body {
-  background: #edf3e5;
+  background: #e8efdd;
   padding: 9px 13px;
   border-radius: 12px 12px 3px 12px;
   display: inline-block;
@@ -837,7 +842,7 @@ h2 {
 dialog {
   border: 1px solid var(--line);
   background: var(--paper);
-  border-radius: 19px;
+  border-radius: 8px;
   color: var(--ink);
   padding: 25px;
   max-height: 90dvh;
@@ -1027,10 +1032,12 @@ fieldset {
     padding-inline: 16px;
   }
   .suggestions {
-    gap: 6px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
   }
   .suggestion {
-    padding: 10px 8px;
+    min-height: 82px;
+    padding: 10px;
     font-size: 12px;
   }
   .hero {
@@ -1079,27 +1086,28 @@ fieldset {
     padding: 6px 10px;
   }
   .page {
-    padding-top: 14px;
+    padding-top: 10px;
   }
   .hero-copy {
-    width: 75%;
-    padding: 22px 18px;
+    width: 100%;
+    padding: 18px 16px;
   }
   .hero {
-    min-height: 153px;
-    border-radius: 14px;
+    min-height: 148px;
+    height: 148px;
+    border-radius: 8px;
   }
   .hero h1 {
-    font-size: clamp(29px, 6.6vw, 44px);
+    font-size: clamp(27px, 7.5vw, 34px);
+    margin: 7px 0 5px;
   }
   .hero p {
-    font-size: 12px;
-    max-width: 240px;
+    font-size: 11px;
+    line-height: 1.45;
+    max-width: 210px;
   }
   .hero-art {
-    width: 43%;
-    mask-image: linear-gradient(90deg, transparent, #000 35%);
-    -webkit-mask-image: linear-gradient(90deg, transparent, #000 35%);
+    display: none;
   }
   .hero-kicker {
     font-size: 9px;
@@ -1108,7 +1116,8 @@ fieldset {
     margin-top: 13px;
   }
   .chat-scroll {
-    max-height: 55dvh;
+    min-height: 190px;
+    max-height: 48dvh;
   }
   .empty-cart {
     padding: 14px;
