@@ -5,14 +5,13 @@ import hmac
 import json
 import secrets
 
-from .accounts import (account, authenticate, create_eval_user, digest, get_profile,
-                       login, logout, signup, timestamp, update_profile)
+from .accounts import (account, authenticate, create_eval_user, create_guest_user, digest,
+                       get_profile, login, logout, signup, timestamp, update_profile)
 from .db import initialize, transaction
-from .policy import (CommerceError, city_name, integer, merge_constraints,
+from .policy import (GROUP_TTL, CommerceError, city_name, integer, merge_constraints,
                      restrictions, travel_minutes, violation)
 
 CONFIRMATION_TTL = 300
-GROUP_TTL = 24 * 3600
 STAGE_SECONDS = 30
 STAGES = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"]
 
@@ -53,7 +52,7 @@ def _rating(min_rating):
 
 def search_restaurants(uid, query=None, cuisine=None, city=None, diet=None, allergens=None,
                        max_price=None, min_rating=None, max_eta_minutes=None, min_spice=None,
-                       max_spice=None, limit=20):
+                       max_spice=None, limit=20, include_all_dishes=False):
     integer(limit, "Limit", 1, 120)
     with transaction() as db:
         profile = json.loads(account(db, uid)["profile"])
@@ -73,7 +72,8 @@ def search_restaurants(uid, query=None, cuisine=None, city=None, diet=None, alle
                 term = ""
             dishes = _menu(db, r, profile, rules, term)
             if dishes:
-                result.append({**r, "matching_dishes": dishes[:3], "min_price": min(d["price"] for d in dishes),
+                result.append({**r, "matching_dishes": dishes if include_all_dishes else dishes[:3],
+                               "min_price": min(d["price"] for d in dishes),
                                "eta_minutes": min(d["eta_minutes"] for d in dishes)})
         result.sort(key=lambda r: (-r["matching_dishes"][0]["rating"], r["matching_dishes"][0]["price"], -r["rating"], r["id"]))
         return {"restaurants": result[:limit]}
@@ -155,6 +155,56 @@ def get_menu(uid, restaurant_id, query=None, diet=None, allergens=None, max_pric
         r = _restaurant(db, restaurant_id)
         rules = _filters(profile, diet, allergens, max_price, max_eta_minutes, min_spice, max_spice)
         return {"restaurant": r, "dishes": _menu(db, r, profile, rules, (query or "").strip().casefold(), _rating(min_rating))}
+
+
+def browse_restaurants(uid, city=None, query=None):
+    """List the supplied catalogue for discovery. Orderable tool results stay filtered."""
+    target = city_name(city) if city else None
+    term = (query or "").strip().casefold()
+    with transaction() as db:
+        profile = json.loads(account(db, uid)["profile"])
+        rows = db.execute("""SELECT r.*, COUNT(d.id) AS dish_count, MIN(d.price) AS min_price,
+                MIN(d.prep_minutes) AS min_prep
+            FROM restaurants r JOIN dishes d ON d.restaurant_id=r.id
+            WHERE (? IS NULL OR r.city=?) AND (
+                instr(lower(r.name), ?) OR instr(lower(r.cuisine), ?) OR lower(r.id)=?
+                OR EXISTS (SELECT 1 FROM dishes m WHERE m.restaurant_id=r.id
+                    AND (instr(lower(m.name), ?) OR lower(m.id)=?)))
+            GROUP BY r.id ORDER BY r.is_open DESC, r.rating DESC, r.name, r.id""",
+            (target, target, term, term, term, term, term))
+        restaurants = []
+        for row in rows:
+            eta = None
+            if row["is_open"] and row["city"] == profile["city"]:
+                eta = row["min_prep"] + travel_minutes(row, profile)
+            restaurants.append({**row, "is_open": bool(row["is_open"]), "eta_minutes": eta})
+        return {"restaurants": restaurants}
+
+
+def browse_menu(uid, restaurant_id):
+    """Expose every dish for inspection while identifying the items a user cannot add."""
+    with transaction() as db:
+        restaurant = _restaurant(db, restaurant_id)
+        profile = json.loads(account(db, uid)["profile"])
+        rules = restrictions(profile)
+        same_city = profile["city"] == restaurant["city"]
+        travel = travel_minutes(restaurant, profile) if same_city else 0
+        rows = db.execute("""SELECT * FROM dishes WHERE restaurant_id=?
+            ORDER BY rating DESC, price ASC, id ASC""", (restaurant_id,))
+        dishes = []
+        for row in rows:
+            dish = _dish(row, travel)
+            if not restaurant["is_open"]:
+                reason = "Restaurant is closed."
+            elif not same_city:
+                reason = f"Delivery available in {restaurant['city']}."
+            else:
+                conflict = violation(dish, rules)
+                reason = conflict.message if conflict else None
+            if not same_city or not restaurant["is_open"]:
+                dish["eta_minutes"] = None
+            dishes.append({**dish, "unavailable_reason": reason})
+        return {"restaurant": restaurant, "dishes": dishes}
 
 
 def cart_snapshot(db, uid):
@@ -335,9 +385,27 @@ def view_cart(uid, group_id=None):
         return cart_snapshot(db, uid)
 
 
-def _exists(db, dish_id):
-    if not db.execute("SELECT 1 FROM dishes WHERE id=?", (dish_id,)).fetchone():
+def _get_dish(db, dish_id):
+    row = db.execute("SELECT * FROM dishes WHERE id=?", (dish_id,)).fetchone()
+    if not row:
         raise CommerceError("dish_not_found", "Dish was not found.", 404)
+    return row
+
+
+def _validate_group_addition(db, uid, group, dish_id, quantity):
+    profile = json.loads(account(db, uid)["profile"])
+    host = json.loads(group["owner_profile"])
+    if profile["city"] != host["city"]:
+        raise CommerceError("group_city_mismatch", f"Set your delivery city to {host['city']} first.", 409)
+    row = _get_dish(db, dish_id)
+    restaurant = _restaurant(db, row["restaurant_id"])
+    dish = _dish(row, travel_minutes(restaurant, host))
+    rules = restrictions(profile, json.loads(group["constraints_json"]))
+    error = violation(dish, rules)
+    if error:
+        raise error
+    if dish["price"] * quantity > rules["max_total"]:
+        raise CommerceError("budget_exceeded", "The added portions exceed your spending limit.", 409)
 
 
 def _finish_edit(db, uid, group_id=None):
@@ -360,9 +428,9 @@ def _finish_edit(db, uid, group_id=None):
 
 
 def _add(db, uid, dish_id, quantity, group_id=None):
-    _exists(db, dish_id)
     if group_id:
         group = _group_context(db, uid, group_id)
+        _validate_group_addition(db, uid, group, dish_id, quantity)
         row = db.execute("SELECT quantity FROM group_cart_items WHERE group_id=? AND dish_id=?",
                          (group_id, dish_id)).fetchone()
         total = quantity + (row["quantity"] if row else 0)
@@ -371,6 +439,7 @@ def _add(db, uid, dish_id, quantity, group_id=None):
             ON CONFLICT(group_id,dish_id) DO UPDATE SET quantity=excluded.quantity""",
             (group_id, dish_id, uid, total))
         return
+    _get_dish(db, dish_id)
     row = db.execute("SELECT quantity FROM cart_items WHERE user_id=? AND dish_id=?", (uid,dish_id)).fetchone()
     total = quantity + (row["quantity"] if row else 0)
     integer(total, "Quantity", 1, 99)
@@ -402,11 +471,18 @@ def set_cart_item(uid, dish_id, quantity, constraints=None, group_id=None):
     integer(quantity, "Quantity", 0, 99)
     with transaction(write=True) as db:
         _apply_constraints(db, uid, constraints, group_id)
+        table, owner_col, owner = ("group_cart_items", "group_id", group_id) if group_id else ("cart_items", "user_id", uid)
         if quantity:
-            table, owner_col, owner = ("group_cart_items", "group_id", group_id) if group_id else ("cart_items", "user_id", uid)
+            if group_id:
+                group = _group_context(db, uid, group_id)
+                current = db.execute(
+                    "SELECT quantity FROM group_cart_items WHERE group_id=? AND dish_id=?",
+                    (group_id, dish_id),
+                ).fetchone()
+                if current and quantity > current["quantity"]:
+                    _validate_group_addition(db, uid, group, dish_id, quantity - current["quantity"])
             change = db.execute(f"UPDATE {table} SET quantity=? WHERE {owner_col}=? AND dish_id=?", (quantity, owner, dish_id))
         else:
-            table, owner_col, owner = ("group_cart_items", "group_id", group_id) if group_id else ("cart_items", "user_id", uid)
             change = db.execute(f"DELETE FROM {table} WHERE {owner_col}=? AND dish_id=?", (owner, dish_id))
         if not change.rowcount:
             raise CommerceError("cart_item_not_found", "This dish is not in your cart.", 404)
@@ -425,13 +501,16 @@ def swap_cart_item(uid, dish_id, replacement_dish_id, constraints=None, group_id
         return _finish_edit(db, uid, group_id)
 
 
+def _checkout_snapshot(db, uid, group=None):
+    cart = _group_cart_snapshot(db, uid, group) if group else cart_snapshot(db, uid)
+    profile = json.loads(group["owner_profile"] if group else account(db, uid)["profile"])
+    return {**cart, "delivery_address": {key: profile[key] for key in ("address", "city", "lat", "lng")}}
+
+
 def preview_order(uid, group_id=None):
     with transaction(write=True) as db:
-        if group_id:
-            group = _group_context(db, uid, group_id, owner_only=True)
-            cart = _group_cart_snapshot(db, uid, group)
-        else:
-            cart = cart_snapshot(db, uid)
+        group = _group_context(db, uid, group_id, owner_only=True) if group_id else None
+        cart = _checkout_snapshot(db, uid, group)
         if not cart["items"]:
             raise CommerceError("empty_cart", "Add a dish before previewing.")
         token = secrets.token_urlsafe(32)
@@ -457,14 +536,15 @@ def place_order(uid, confirmation_id, confirm_high_value=False, group_id=None):
                 JOIN order_groups g ON g.id=p.group_id WHERE p.group_id=?""", (group_id,)).fetchone()
         else:
             group = None
-            _registered_account(db, uid, "placing an order")
+            if not db.execute("SELECT 1 FROM eval_accounts WHERE user_id=?", (uid,)).fetchone():
+                _registered_account(db, uid, "placing an order")
             row = db.execute("""SELECT p.*,u.cart_revision FROM previews p JOIN users u ON p.user_id=u.id
                 WHERE p.user_id=?""", (uid,)).fetchone()
         if (not isinstance(confirmation_id, str) or not 1 <= len(confirmation_id) <= 1024
             or not row or not hmac.compare_digest(row["digest"], digest(confirmation_id))
             or row["revision"] != row["cart_revision"] or row["expires_at"] <= timestamp()):
             raise CommerceError("invalid_confirmation", "Preview your current cart to get a fresh confirmation.", 409)
-        cart = _group_cart_snapshot(db, uid, group) if group_id else cart_snapshot(db, uid)
+        cart = _checkout_snapshot(db, uid, group)
         if not cart["items"] or cart != json.loads(row["snapshot"]):
             raise CommerceError("stale_confirmation", "Cart details changed. Preview your order again.", 409)
         if cart["total"] > 2000 and not (row["first_confirmed"] and confirm_high_value is True):
@@ -478,12 +558,9 @@ def place_order(uid, confirmation_id, confirm_high_value=False, group_id=None):
         else:
             order_id = "TG-" + secrets.token_hex(8).upper()
             now = timestamp()
-            # Capture the delivery address at placement. Profile edits do not rewrite history.
-            delivery_profile = json.loads(group["owner_profile"]) if group_id else json.loads(account(db, uid)["profile"])
-            saved = {**cart, "delivery_address": {k:delivery_profile[k] for k in ("address","city","lat","lng")}}
-            db.execute("INSERT INTO orders VALUES (?,?,?,NULL,?)", (order_id, uid, now, json.dumps(saved)))
+            db.execute("INSERT INTO orders VALUES (?,?,?,NULL,?)", (order_id, uid, now, json.dumps(cart)))
             clear_cart(db, uid, group_id)
-            return {**saved, "order_id": order_id, "created_at": now, "status": "PLACED"}
+            return {**cart, "order_id": order_id, "created_at": now, "status": "PLACED"}
     # Commit the first acknowledgment before asking for a separate second one.
     raise CommerceError("high_value_confirmation_required", f"Total is ₹{cart['total']}. Ask the user to confirm this amount again before placing the order.", 409)
 

@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+CATALOGUE_SIZE = (120, 3000)
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS restaurants(
  id TEXT PRIMARY KEY, name TEXT NOT NULL, city TEXT NOT NULL, cuisine TEXT NOT NULL,
@@ -25,6 +26,9 @@ CREATE INDEX IF NOT EXISTS dishes_restaurant ON dishes(restaurant_id);
 CREATE TABLE IF NOT EXISTS users(
  id TEXT PRIMARY KEY, email TEXT UNIQUE, password_hash TEXT, profile TEXT NOT NULL,
  cart_revision INTEGER NOT NULL DEFAULT 0, constraints_json TEXT NOT NULL DEFAULT '{}'
+);
+CREATE TABLE IF NOT EXISTS eval_accounts(
+ user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS sessions(
  digest TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -61,6 +65,7 @@ CREATE TABLE IF NOT EXISTS group_cart_items(
  dish_id TEXT NOT NULL REFERENCES dishes(id), added_by TEXT NOT NULL REFERENCES users(id),
  quantity INTEGER NOT NULL CHECK(quantity BETWEEN 1 AND 99), PRIMARY KEY(group_id,dish_id)
 );
+CREATE INDEX IF NOT EXISTS group_cart_contributor ON group_cart_items(added_by);
 CREATE TABLE IF NOT EXISTS group_previews(
  group_id TEXT PRIMARY KEY REFERENCES order_groups(id) ON DELETE CASCADE, digest TEXT NOT NULL,
  revision INTEGER NOT NULL, snapshot TEXT NOT NULL, expires_at INTEGER NOT NULL,
@@ -95,6 +100,11 @@ def transaction(write=False):
         raise
     finally:
         db.close()
+
+
+def catalogue_ready(db):
+    row = db.execute("SELECT (SELECT COUNT(*) FROM restaurants), (SELECT COUNT(*) FROM dishes)").fetchone()
+    return tuple(row) == CATALOGUE_SIZE
 
 
 def initialize():

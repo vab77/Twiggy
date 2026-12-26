@@ -3,10 +3,12 @@ import asyncio
 import json
 import logging
 import os
+import sqlite3
 import time
 from collections import OrderedDict, deque
 from contextlib import asynccontextmanager
 from datetime import datetime
+from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import anyio
@@ -21,23 +23,33 @@ from starlette.routing import Route
 from starlette.staticfiles import StaticFiles
 
 from . import chat_store, commerce as c
-from .db import ROOT, transaction
+from .db import ROOT, catalogue_ready, transaction
 from .mcp_server import mcp_http, origin, server
-from .schemas import (AddItem, Cart, ChatInput, Checkout, Diet, EditItem, Login, Menu,
-                      Order, Orders, Preview, Profile, ProfileUpdate, Rating, SearchResult,
-                      ShortText, Signup, GroupJoin)
+from .schemas import (AddItem, Cart, Catalogue, CatalogueMenu, ChatInput, Checkout,
+                      Diet, EditItem, GroupJoin, Login, Menu, Order, Orders, Preview,
+                      Profile, ProfileUpdate, Rating, RestaurantId, SearchResult, ShortText, Signup)
 
-log = logging.getLogger("twiggy")
+log = logging.getLogger("uvicorn.error.twiggy")
 SSE_HEADERS = {"Cache-Control": "no-store", "X-Accel-Buffering": "no"}
 INTERNAL_MCP = f"http://127.0.0.1:{int(os.getenv('PORT', '8000'))}/mcp"
+MCP_REQUESTS_PER_MINUTE = 120
+POST_LIMITS = {
+    "/api/eval/token": (100, 60), "/api/auth/guest": (100, 60), "/api/auth/signup": (12, 60),
+    "/api/auth/login": (24, 60), "/api/chat": (240, 60), "/api/groups": (12, 60), "/api/groups/join": (30, 60),
+}
 
 
 @asynccontextmanager
-async def lifespan(_):
+async def lifespan(application):
+    application.state.ready = False
     c.initialize()
     chat_store.initialize()
     async with server.session_manager.run():
-        yield
+        application.state.ready = True
+        try:
+            yield
+        finally:
+            application.state.ready = False
 
 
 app = FastAPI(title="Twiggy Commerce", version="1.0.0", lifespan=lifespan, redoc_url=None, docs_url=None)
@@ -64,6 +76,19 @@ async def invalid_request(request, exc):
     # Never echo submitted credentials or tokens in validation errors.
     fields = [".".join(str(p) for p in entry["loc"]) for entry in exc.errors()]
     return JSONResponse({"code": "invalid_request", "message": "Check these fields: " + ", ".join(fields[:8])}, 422)
+
+
+def storage_unavailable():
+    return JSONResponse(
+        {"code": "storage_unavailable", "message": "Storage is temporarily unavailable. Please try again."},
+        503, headers={"Cache-Control": "no-store", "Retry-After": "1"},
+    )
+
+
+@app.exception_handler(sqlite3.Error)
+async def storage_error(request, exc):
+    log.warning("storage_unavailable request_id=%s error=%s", request.state.request_id, type(exc).__name__)
+    return storage_unavailable()
 
 
 def bearer(request):
@@ -112,8 +137,8 @@ async def current_weather(lat, lng):
     return result
 
 
-def limited(request, bucket, limit, seconds):
-    key = (request.client.host if request.client else "unknown", bucket)
+def limited(identity, bucket, limit, seconds):
+    key = (identity, bucket)
     now = time.monotonic()
     window = windows.setdefault(key, deque())
     windows.move_to_end(key)
@@ -127,27 +152,37 @@ def limited(request, bucket, limit, seconds):
     return False
 
 
+def rate_limited():
+    return JSONResponse({"code": "rate_limited", "message": "Please try again in a minute."}, 429,
+                        headers={"Retry-After": "60"})
+
+
+async def dispatch(request, call_next):
+    path = request.url.path
+    ip = request.client.host if request.client else "unknown"
+    if request.method == "POST" and path in POST_LIMITS and limited(ip, path, *POST_LIMITS[path]):
+        return rate_limited()
+    if path.rstrip("/") == "/mcp":
+        try:
+            uid = await run_in_threadpool(c.authenticate, bearer(request))
+            if request.method == "POST" and limited(uid, "/mcp", MCP_REQUESTS_PER_MINUTE, 60):
+                return rate_limited()
+            request.state.uid = uid
+            request.state.group_id = await run_in_threadpool(c.authorize_group, uid, request.headers.get("x-group-id"))
+        except c.CommerceError as exc:
+            return error(exc)
+        except sqlite3.Error as exc:
+            return await storage_error(request, exc)
+    return await call_next(request)
+
+
 @app.middleware("http")
 async def protect(request, call_next):
+    start = time.monotonic()
+    request.state.request_id = uuid4().hex
     path = request.url.path
-    rate = {"/api/eval/token": (100, 60), "/api/auth/signup": (12, 60),
-            "/api/auth/login": (24, 60), "/api/chat": (240, 60),
-            "/api/groups": (12, 60), "/api/groups/join": (30, 60)}
-    if request.method == "POST" and path in rate and limited(request, path, *rate[path]):
-        response = JSONResponse({"code": "rate_limited", "message": "Please try again in a minute."}, 429,
-                                headers={"Retry-After": "60"})
-    elif path.rstrip("/") == "/mcp":
-        try:
-            request.state.uid = await run_in_threadpool(c.authenticate, bearer(request))
-            request.state.group_id = await run_in_threadpool(
-                c.authorize_group, request.state.uid, request.headers.get("x-group-id")
-            )
-        except c.CommerceError as exc:
-            response = error(exc)
-        else:
-            response = await call_next(request)
-    else:
-        response = await call_next(request)
+    response = await dispatch(request, call_next)
+    response.headers["X-Request-ID"] = request.state.request_id
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["X-Frame-Options"] = "DENY"
@@ -156,19 +191,36 @@ async def protect(request, call_next):
         "connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'")
     if path.startswith(("/api", "/mcp")):
         response.headers["Cache-Control"] = "no-store"
+        route = "/mcp" if path.rstrip("/") == "/mcp" else getattr(request.scope.get("route"), "path", "unmatched")
+        log.info("request request_id=%s route=%s method=%s status=%s headers_ms=%d",
+                 request.state.request_id, route, request.method, response.status_code,
+                 round((time.monotonic() - start) * 1000))
     return response
 
 
+@app.get("/livez")
+def live():
+    return JSONResponse({"status": "ok"}, headers={"Cache-Control": "no-store"})
+
+
 @app.get("/healthz")
-def health():
+def health(request: Request):
+    if not getattr(request.app.state, "ready", False):
+        return JSONResponse({"status": "unavailable"}, 503, headers={"Cache-Control": "no-store"})
     with transaction() as db:
-        db.execute("SELECT id FROM restaurants LIMIT 1").fetchone()
-    return {"status": "ok"}
+        if not catalogue_ready(db):
+            return JSONResponse({"status": "unavailable"}, 503, headers={"Cache-Control": "no-store"})
+    return JSONResponse({"status": "ok"}, headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/eval/token")
 def eval_token(profile: Profile):
     return {"token": c.create_eval_user(profile.model_dump())}
+
+
+@app.post("/api/auth/guest")
+def guest_token(profile: Profile):
+    return {"token": c.create_guest_user(profile.model_dump())}
 
 
 @app.post("/api/auth/signup", status_code=201)
@@ -275,6 +327,16 @@ def menu(restaurant_id: str, query: ShortText | None = None, diet: Diet | None =
                       max_price, min_rating, max_eta_minutes, min_spice, max_spice)
 
 
+@app.get("/api/catalogue/restaurants", response_model=Catalogue)
+def catalogue(city: ShortText | None = None, query: ShortText | None = None, uid=Depends(user)):
+    return c.browse_restaurants(uid, city, query)
+
+
+@app.get("/api/catalogue/restaurants/{restaurant_id}/menu", response_model=CatalogueMenu)
+def catalogue_menu(restaurant_id: RestaurantId, uid=Depends(user)):
+    return c.browse_menu(uid, restaurant_id)
+
+
 @app.get("/api/cart", response_model=Cart)
 def cart(uid=Depends(user), group_id=Depends(active_group)):
     return c.view_cart(uid, group_id)
@@ -341,8 +403,8 @@ async def events(order_id: str, uid=Depends(user)):
 
 
 @app.get("/api/chat")
-def history(uid=Depends(user)):
-    return chat_store.history(uid)
+def history(request: Request, uid=Depends(user)):
+    return chat_store.history(uid, request.headers.get("x-group-id"))
 
 
 @app.delete("/api/chat", status_code=204)
@@ -362,14 +424,24 @@ async def chat(form: ChatInput, request: Request, uid=Depends(user), group_id=De
 
     async def reply():
         fragments = []
+        tool_calls = {}
         try:
             async with asyncio.timeout(110):
                 async for event in stream_turn(message, state, bearer(request), INTERNAL_MCP, profile, group_id):
                     if event["type"] == "delta":
                         fragments.append(event["text"])
+                    if event["type"] == "tool":
+                        call = tool_calls.setdefault(event["call_id"], {})
+                        call.update({key: value for key, value in event.items() if key != "type"})
                     if event["type"] == "done":
                         state_out = event.pop("state")
-                        event["revision"] = await run_in_threadpool(chat_store.finish, uid, lease, state_out, message, "".join(fragments))
+                        for call in tool_calls.values():
+                            if call["status"] == "start":
+                                call.update(status="unknown", summary="Tool result could not be verified")
+                        event["revision"] = await run_in_threadpool(
+                            chat_store.finish, uid, lease, state_out, message,
+                            "".join(fragments), list(tool_calls.values()), event.get("choices"),
+                        )
                     yield sse(event)
         except Exception:
             log.exception("Chat turn failed")

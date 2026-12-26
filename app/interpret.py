@@ -1,4 +1,4 @@
-"""Required OpenAI interpretation for each LangGraph planning turn."""
+"""Optional food-language interpretation for requests the local planner cannot resolve."""
 
 import json
 import logging
@@ -29,6 +29,10 @@ class ModelInterpretation:
     suggestion: str | None
     prompt_tokens: int
     completion_tokens: int
+
+
+def model_enabled() -> bool:
+    return bool(os.getenv("OPENAI_API_KEY", "").strip())
 
 
 async def interpret(message: str) -> ModelInterpretation:

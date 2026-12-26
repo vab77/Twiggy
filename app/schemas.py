@@ -125,6 +125,26 @@ class Menu(BaseModel):
     dishes: list[Dish]
 
 
+class CatalogueRestaurant(Restaurant):
+    dish_count: int
+    min_price: int
+    eta_minutes: int | None
+
+
+class Catalogue(BaseModel):
+    restaurants: list[CatalogueRestaurant]
+
+
+class CatalogueDish(Dish):
+    eta_minutes: int | None
+    unavailable_reason: str | None
+
+
+class CatalogueMenu(BaseModel):
+    restaurant: Restaurant
+    dishes: list[CatalogueDish]
+
+
 class Line(Dish):
     dish_id: str
     quantity: int
@@ -139,17 +159,18 @@ class Cart(BaseModel):
     eta_minutes: int
 
 
-class Preview(Cart):
-    confirmation_id: str
-    expires_at: int
-    requires_extra_confirmation: bool
-
-
 class Address(BaseModel):
     address: str
     city: str
     lat: float
     lng: float
+
+
+class Preview(Cart):
+    confirmation_id: str
+    expires_at: int
+    requires_extra_confirmation: bool
+    delivery_address: Address
 
 
 class Order(Cart):

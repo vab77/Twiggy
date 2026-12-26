@@ -13,6 +13,7 @@ class CommerceError(Exception):
         self.status = status
 
 
+GROUP_TTL = 24 * 3600
 CENTRES = {
     "Bengaluru": (12.9716, 77.5946), "Chennai": (13.0827, 80.2707),
     "Mumbai": (19.0760, 72.8777), "Delhi": (28.6139, 77.2090),
@@ -25,6 +26,10 @@ ALLERGENS = {
     "egg": ["eggs"], "soy": ["soya", "soybean", "soybeans"],
     "shellfish": ["shrimp", "prawn", "prawns", "crustaceans"],
 }
+ALLERGEN_TERMS = {
+    term: (label,) for label, aliases in ALLERGENS.items() for term in (label, *aliases)
+}
+ALLERGEN_TERMS.update(nut=("peanut", "tree_nut"), nuts=("peanut", "tree_nut"))
 DIETS = ["nonveg", "eggetarian", "veg", "jain"]
 
 
@@ -58,13 +63,10 @@ def allergens_list(values):
     keys = set()
     for raw in values:
         item = str(raw).strip().lower().replace("-", " ")
-        if item in ("nut", "nuts"):
-            keys.update(["tree_nut", "peanut"])
-            continue
-        found = next((k for k, aliases in ALLERGENS.items() if item == k or item in aliases), None)
-        if not found:
+        labels = ALLERGEN_TERMS.get(item)
+        if not labels:
             raise CommerceError("unsupported_allergen", "The catalogue cannot verify this allergen. Supported allergens: " + ", ".join(ALLERGENS) + ".")
-        keys.add(found)
+        keys.update(labels)
     return sorted(keys)
 
 
@@ -113,11 +115,16 @@ def restrictions(profile, extra=None):
 
 def violation(dish, rules):
     diet = rules["diet"]
+    allergens = dish["allergens"]
+    if dish["veg_type"] not in ("veg", "egg", "nonveg") or not isinstance(allergens, list) or any(
+        not isinstance(label, str) or label not in ALLERGENS for label in allergens
+    ):
+        return CommerceError("unverified_dish", "The catalogue cannot verify this dish's diet or allergen labels.", 409)
     if (diet in ("veg", "jain") and dish["veg_type"] != "veg"
         or diet == "jain" and not dish["jain_friendly"]
         or diet == "eggetarian" and dish["veg_type"] == "nonveg"):
         return CommerceError("diet_conflict", f"{dish['name']} is incompatible with the {diet} diet.")
-    forbidden = set(dish["allergens"]) & set(rules["allergens"])
+    forbidden = set(allergens) & set(rules["allergens"])
     if forbidden:
         return CommerceError("allergen_conflict", f"{dish['name']} contains {', '.join(sorted(forbidden))}.")
     if dish["price"] > rules.get("max_price", rules["max_total"]):

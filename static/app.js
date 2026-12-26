@@ -2,6 +2,12 @@
 
 const $ = (selector, scope = document) => scope.querySelector(selector);
 const iconPaths = {
+  grid: "M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h6v6h-6z",
+  activity: "M3 12h5l3-7 3 14 3-7h4",
+  search: "M17 10.5a6.5 6.5 0 11-13 0 6.5 6.5 0 0113 0z M16 16l4 4",
+  star: "m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2-5.5-3-5.5 3 1-6.2L3 9.6l6.2-.9L12 3z",
+  "arrow-left": "M20 12H4m7-7-7 7 7 7",
+  plus: "M12 5v14 M5 12h14",
   sparkles:
     "M11 3l1.8 5.2L18 10l-5.2 1.8L11 17l-1.8-5.2L4 10l5.2-1.8L11 3z M19 15l1 2.5 2.5 1L20 19.6l-1 2.4-1-2.4-2.5-1.1 2.5-1 1-2.5z",
   receipt:
@@ -55,6 +61,11 @@ function action(label, cls, handler) {
   node.type = "button";
   node.addEventListener("click", handler);
   return node;
+}
+function routeLink(label, route, cls) {
+  const link = el("a", cls, label);
+  link.href = route;
+  return link;
 }
 const money = new Intl.NumberFormat("en-IN", {
   style: "currency",
@@ -181,7 +192,7 @@ async function ensureSession() {
   if (token) return token;
   if (!guestRequest) {
     const lifetime = sessionLifetime.signal;
-    guestRequest = request("/api/eval/token", {
+    guestRequest = request("/api/auth/guest", {
       method: "POST",
       auth: false,
       body: {
@@ -214,6 +225,8 @@ function resetSession() {
   sessionLifetime.abort();
   sessionLifetime = new AbortController();
   guestRequest = null;
+  clearTimeout(toastTimer);
+  $("#toast").hidden = true;
   window.speechSynthesis?.cancel();
   for (const dialog of document.querySelectorAll("dialog")) {
     if (dialog.open) dialog.close();
@@ -240,10 +253,12 @@ function resetSession() {
 }
 function renderProfile() {
   $("#city-label").textContent = profile.city;
+  $("#location-button").setAttribute("aria-label", "Change delivery location, " + profile.city);
   $("#prefs-summary").textContent = hasProfile
     ? `${dietNames[profile.diet] || profile.diet} · ${currency(profile.budget)} budget`
     : "Diet, allergens & budget";
   $("#account-button").title = profile.email || "Account and sign in";
+  loadCatalogue();
 }
 function renderGroup() {
   const status = $("#group-status"),
@@ -273,6 +288,7 @@ async function refreshGroup() {
   try {
     activeGroup = await request("/api/groups/" + encodeURIComponent(groupId));
     renderGroup();
+    renderCart();
   } catch (error) {
     if (error.code === "group_not_found") {
       sessionStorage.removeItem(groupKey);
@@ -305,7 +321,7 @@ async function loadContextSuggestions() {
     $("#context-title").textContent = `${data.period} ideas`;
     $("#context-condition").textContent = data.weather
       ? `${data.weather.condition} · ${data.weather.temperature}°C`
-      : "Weather unavailable";
+      : "";
     section.hidden = !data.suggestions.length;
   } catch {
     section.hidden = true;
@@ -342,6 +358,7 @@ async function refreshProfile() {
   renderProfile();
 }
 function renderCart() {
+  syncCatalogueCart();
   const items = cart.items || [],
     count = items.reduce((sum, x) => sum + Number(x.quantity || 0), 0);
   $("#bag-count").textContent = count + " " + (count === 1 ? "item" : "items");
@@ -354,7 +371,13 @@ function renderCart() {
     empty.append(
       sign,
       el("strong", "", "Your cart is empty"),
-      el("p", "", "Dishes you add with Genie will appear here."),
+      el("p", "", location.hash === "#cart"
+        ? "Browse a menu or ask Genie to find something."
+        : "Dishes Genie adds will appear here."),
+    );
+    if (location.hash === "#cart") empty.append(
+      routeLink("Browse restaurants", "#explore", "primary empty-action"),
+      routeLink("Ask Genie", "#kitchen", "secondary"),
     );
     body.append(empty);
   } else {
@@ -388,19 +411,20 @@ function renderCart() {
     }
     body.append(list);
   }
-  const total = el("div", "cart-total");
-  total.append(
-    el("span", "", "Subtotal"),
-    el("strong", "", currency(cart.total)),
-  );
-  body.append(total);
   if (items.length) {
+    const total = el("div", "cart-total");
+    total.append(el("span", "", "Subtotal"), el("strong", "", currency(cart.total)));
+    body.append(total);
     const footer = el("div", "cart-footer");
-    const review = action("Review order", "primary full-width", () =>
+    const review = action("Review with Genie", "primary full-width", () =>
       sendMessage("Preview my cart"),
     );
     review.disabled = busy || mutating;
-    footer.append(review);
+    if (!groupId || activeGroup?.is_owner) {
+      footer.append(review, el("p", "cart-note", "Simulated order · No payment"));
+    } else {
+      footer.append(el("p", "cart-note", "The group host reviews and places this order."));
+    }
     body.append(footer);
   }
 }
@@ -465,7 +489,16 @@ async function consumeEvents(response, onEvent) {
 }
 function scrollChat() {
   const node = $("#chat-scroll");
-  node.scrollTop = node.scrollHeight;
+  if (!$("#welcome").hidden) {
+    node.scrollTop = 0;
+    return;
+  }
+  const preview = $("#messages .assistant:last-child:has(.chat-actions, .genie-choices)");
+  if (preview) {
+    node.scrollTop += preview.getBoundingClientRect().top - node.getBoundingClientRect().top;
+  } else {
+    node.scrollTop = node.scrollHeight;
+  }
 }
 function appendMessage(role, text) {
   $("#welcome").hidden = true;
@@ -496,21 +529,84 @@ const toolLabels = {
   track_order: "Tracking your order",
   cancel_order: "Cancelling your order",
 };
-function showTrace(msg, event) {
+const traceStatuses = {
+  start: "Running",
+  done: "Completed",
+  blocked: "Blocked",
+  failed: "Failed",
+  unknown: "Unverified",
+};
+function describeToolInputs(inputs) {
+  const format = {
+    restaurant_id: (value) => `Restaurant ${value}`,
+    dish_id: (value) => `Dish ${value}`,
+    replacement_dish_id: (value) => `Replacement ${value}`,
+    quantity: (value) => `Quantity ${value}`,
+    cuisine: (value) => `${value} cuisine`,
+    diet: (value) => dietNames[value] || value,
+    allergens: (values) => values.length && "Exclude " + values.map((value) => allergenNames[value] || value).join(", "),
+    max_price: (value) => `Up to ${currency(value)} per dish`,
+    max_total: (value) => `Cart limit ${currency(value)}`,
+    max_eta_minutes: (value) => `Within ${value} min`,
+    min_spice: (value) => `Spice ≥ ${value}/5`,
+    max_spice: (value) => `Spice ≤ ${value}/5`,
+    include_all_dishes: (value) => value && "All matching dishes",
+    confirm_high_value: (value) => value && "Second approval supplied",
+  };
+  return Object.entries(inputs).map(([key, value]) => format[key]?.(value)).filter(Boolean).join(" · ");
+}
+function setTraceStatus(row, state, summary, elapsed) {
+  row.status.dataset.state = state;
+  row.status.textContent = traceStatuses[state] || "Unverified";
+  row.result.textContent = summary;
+  row.duration.textContent = Number.isInteger(elapsed) ? `${elapsed} ms` : "";
+}
+function showTrace(msg, event, expanded = true) {
   if (!msg.traces) {
     msg.traces = el("details", "traces");
-    msg.traces.append(el("summary", "", "Tool activity"));
-    msg.content.insertBefore(msg.traces, msg.body);
+    msg.traces.open = expanded;
+    const header = el("summary", "trace-header");
+    msg.traceCount = el("span", "trace-count");
+    const chevron = icon("chevron-down");
+    chevron.classList.add("trace-expander");
+    header.append(icon("activity"), el("span", "", "MCP tool calls"), msg.traceCount, chevron);
+    msg.traceList = el("ol", "trace-list");
+    msg.toolRows = new Map();
+    msg.traces.append(header, msg.traceList);
+    msg.content.append(msg.traces);
   }
-  const label = toolLabels[event.name] || event.name || "Running tool";
-  if (event.status === "start" || !msg.pending) {
-    msg.pending = el("div", "trace-row", label + "…");
-    msg.traces.append(msg.pending);
+  let row = msg.toolRows.get(event.call_id);
+  if (!row) {
+    const item = el("li", "trace-row");
+    const detail = el("div", "trace-detail");
+    const primary = el("div", "trace-primary");
+    row = {
+      result: el("span", "trace-result"),
+      status: el("span", "trace-status"),
+      duration: el("span", "trace-duration"),
+    };
+    primary.append(el("code", "trace-tool", event.name), row.result);
+    detail.append(primary);
+    const inputs = describeToolInputs(event.inputs || {});
+    if (inputs) detail.append(el("span", "trace-inputs", inputs));
+    const side = el("div", "trace-side");
+    side.append(row.status, row.duration);
+    item.append(detail, side);
+    msg.traceList.append(item);
+    msg.toolRows.set(event.call_id, row);
+    msg.traceCount.textContent = msg.toolRows.size;
   }
-  if (event.status !== "start") {
-    msg.pending.textContent =
-      label + (event.summary ? " · " + event.summary : " · Complete");
-    msg.pending = null;
+  setTraceStatus(row, event.status, event.summary || toolLabels[event.name] || event.name, event.elapsed_ms);
+}
+function finishTrace(msg, completed) {
+  if (!msg.toolRows) {
+    if (completed) msg.content.append(el("p", "trace-empty", "No MCP tool calls"));
+    return;
+  }
+  for (const row of msg.toolRows.values()) {
+    if (row.status.dataset.state === "start") {
+      setTraceStatus(row, "unknown", "Tool result could not be verified");
+    }
   }
 }
 function addPlayback(msg) {
@@ -561,18 +657,110 @@ function setBusy(value) {
   $("#location-button").disabled = value;
   renderCart();
 }
+function showChoices(msg, choices, revision) {
+  const section = el("section", "genie-choices");
+  if (revision !== undefined) section.dataset.active = "";
+  const filters = choices.filters;
+  if (filters) {
+    const chips = el("ul", "choice-filters");
+    chips.setAttribute("aria-label", "Active search filters");
+    const labels = {
+      city: filters.city,
+      dish: filters.dish,
+      cuisine: filters.cuisine,
+      meal: filters.meal,
+      restaurant: filters.restaurant,
+      diet: filters.diet !== "nonveg" && dietNames[filters.diet],
+      allergens: filters.allergens?.length && "Avoid " +
+        filters.allergens.map((allergen) => allergenNames[allergen] || allergen).join(", "),
+      max_total: filters.max_total != null && `Budget ${currency(filters.max_total)}`,
+      max_price: choices.quantity > 1 && filters.max_price != null && `Up to ${currency(filters.max_price)} each`,
+      max_eta_minutes: filters.max_eta_minutes != null && `Within ${filters.max_eta_minutes} min`,
+      min_spice: filters.min_spice != null && `Spice ≥ ${filters.min_spice}/5`,
+      max_spice: filters.max_spice != null && `Spice ≤ ${filters.max_spice}/5`,
+    };
+    for (const [key, label] of Object.entries(labels)) {
+      if (!label) continue;
+      const chip = el("li", "choice-filter", label);
+      if (filters.changed?.includes(key)) {
+        chip.classList.add("updated");
+        chip.prepend(el("span", "sr-only", "Updated "));
+      }
+      chips.append(chip);
+    }
+    section.append(chips);
+  }
+  if (choices.items.length > 1) {
+    const toolbar = el("label", "choice-sort", "Sort by");
+    const select = el("select");
+    for (const [value, label] of [
+      ["recommended", "Recommended"], ["fastest", "Fastest delivery"],
+      ["cheapest", "Lowest price"], ["rating", "Highest rated"],
+    ]) {
+      const option = el("option", "", label);
+      option.value = value;
+      select.append(option);
+    }
+    select.addEventListener("change", () => {
+      const rank = {
+        recommended: ({ index }) => index,
+        fastest: ({ item }) => item.eta_minutes,
+        cheapest: ({ item }) => item.price,
+        rating: ({ item }) => -(item.rating ?? 0),
+      }[select.value];
+      const sorted = [...rows].sort((left, right) => rank(left) - rank(right) || left.index - right.index);
+      list.replaceChildren(...sorted.map(({ row }) => row));
+    });
+    toolbar.append(select);
+    section.append(toolbar);
+  }
+  const list = el("ol", "choice-list");
+  list.setAttribute("aria-label", "Matching dishes");
+  if (choices.quantity > 1) {
+    section.append(el("p", "choice-note", `${choices.quantity} portions · Prices per dish`));
+  }
+  const rows = choices.items.map((item, index) => {
+    const row = el("li", "choice-row");
+    row.value = index + 1;
+    const content = el("div", "choice-content");
+    const copy = el("div", "choice-name");
+    copy.append(el("strong", "", item.name), el("small", "", item.restaurant));
+    const details = el("div", "choice-details");
+    const estimate = `${currency(item.price)} · ${item.eta_minutes} min`;
+    const rating = item.rating != null ? ` · ★ ${item.rating.toFixed(1)}` : "";
+    details.append(el("span", "choice-price", estimate + rating));
+    if (revision !== undefined) {
+      const button = action("Choose", "small-btn choice-select", () => sendMessage(`Choose ${index + 1}`, revision));
+      button.setAttribute("aria-label", `Choose option ${index + 1}, ${item.name} from ${item.restaurant}`);
+      details.append(button);
+    }
+    content.append(copy, details);
+    row.append(content);
+    list.append(row);
+    return {row, item, index};
+  });
+  if (rows.length) section.append(list);
+  if (msg.traces) msg.traces.open = false;
+  msg.content.append(section);
+}
 async function sendMessage(input, revision = seenRevision) {
   const text = input.trim();
   if (!text || busy || mutating) return;
-  if (location.hash === "#orders") location.hash = "kitchen";
+  if ($("#kitchen").hidden) location.hash = "kitchen";
   $("#message").value = "";
   $("#message").style.height = "";
   setBusy(true);
   const lifetime = sessionLifetime.signal;
   conversation++;
   $("#messages .chat-actions")?.remove();
+  const previousChoices = $("#messages .genie-choices[data-active]");
+  if (previousChoices) {
+    delete previousChoices.dataset.active;
+    for (const button of previousChoices.querySelectorAll(".choice-select")) button.remove();
+  }
+  for (const trace of $("#messages").querySelectorAll(".traces[open]")) trace.open = false;
   appendMessage("user", text);
-  const msg = appendMessage("assistant", "Finding your meal…");
+  const msg = appendMessage("assistant", "Working on your request…");
   let answer = "",
     finished = false;
   const controller = new AbortController();
@@ -606,26 +794,29 @@ async function sendMessage(input, revision = seenRevision) {
           renderCart();
         }
         const prompts = {
+          unavailable: event.can_find_alternative ? "Find an alternative" : "",
           recommend: "Add to cart",
           preview: "Confirm order",
           high_value: "Confirm total again",
           confirm_cancel: "Confirm cancellation",
           account_required: "Create account to continue",
         };
-        if (prompts[event.outcome]) {
+        if (event.choices) {
+          showChoices(msg, event.choices, promptRevision);
+        } else if (prompts[event.outcome]) {
           const actions = el("div", "chat-actions");
           actions.append(
-            action(prompts[event.outcome], "small-btn", () => {
+            action(prompts[event.outcome], "primary chat-cta", () => {
               if (event.outcome === "account_required") {
-                $("#account-button").click();
-                showAuth("signup");
+                showAccount("signup", true);
               } else sendMessage("yes", promptRevision);
             }),
             action("No thanks", "small-btn", () =>
               sendMessage("no", promptRevision),
             ),
           );
-          msg.content.append(actions);
+          if (msg.traces) msg.traces.before(actions);
+          else msg.content.append(actions);
         }
         if (event.order) trackOrder(event.order, true);
         if (!answer && event.text) {
@@ -662,6 +853,7 @@ async function sendMessage(input, revision = seenRevision) {
       if (token) await refreshCart().catch(() => {});
     }
   } finally {
+    finishTrace(msg, finished);
     if (activeChat === controller) activeChat = null;
     setBusy(false);
     scrollChat();
@@ -786,7 +978,7 @@ function showAuth(mode) {
   $("#auth-submit").textContent = signup ? "Create account" : "Sign in";
   $("#auth-error").textContent = "";
   $("#auth-note").textContent = signup
-    ? "Create a new kitchen with your current food preferences."
+    ? "Keep your cart and food preferences. Use at least 10 characters for your password."
     : "Sign in to access your orders and saved preferences.";
   const password = $("#auth-form").elements.password;
   password.autocomplete = signup ? "new-password" : "current-password";
@@ -794,7 +986,9 @@ function showAuth(mode) {
 }
 $("#tab-login").addEventListener("click", () => showAuth("login"));
 $("#tab-signup").addEventListener("click", () => showAuth("signup"));
-$("#account-button").addEventListener("click", () => {
+function showAccount(mode = "login", reviewAfterSignup = false) {
+  const dialog = $("#account-dialog");
+  dialog.dataset.reviewAfterSignup = String(reviewAfterSignup);
   $("#auth-content").hidden = !!profile.email;
   $("#signed-in").hidden = !profile.email;
   $("#account-title").textContent = profile.email
@@ -802,9 +996,10 @@ $("#account-button").addEventListener("click", () => {
     : "Welcome to Twiggy";
   $("#email-label").textContent = profile.email || "";
   $("#auth-form").reset();
-  showAuth("login");
-  $("#account-dialog").showModal();
-});
+  showAuth(mode);
+  dialog.showModal();
+}
+$("#account-button").addEventListener("click", () => showAccount());
 $("#auth-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const form = e.target,
@@ -823,6 +1018,7 @@ $("#auth-form").addEventListener("submit", async (e) => {
       lng: profile.lng ?? null,
     };
   $("#auth-submit").disabled = true;
+  const resumeReview = authMode === "signup" && $("#account-dialog").dataset.reviewAfterSignup === "true";
   try {
     const result = await request("/api/auth/" + authMode, {
       method: "POST",
@@ -836,6 +1032,7 @@ $("#auth-form").addEventListener("submit", async (e) => {
     $("#account-dialog").close();
     await loadSession();
     toast(authMode === "signup" ? "Your account is ready." : "Signed in.");
+    if (resumeReview && cart.items.length) await sendMessage("Preview my cart");
   } catch (error) {
     if (error.name !== "AbortError") {
       if ($("#account-dialog").open)
@@ -952,6 +1149,7 @@ function doneStatus(status) {
     String(status).toUpperCase(),
   );
 }
+const orderStages = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"];
 function renderOrders() {
   const list = $("#order-list");
   list.replaceChildren();
@@ -967,6 +1165,7 @@ function renderOrders() {
         "",
         "Your confirmed orders and delivery updates will appear here.",
       ),
+      routeLink("Browse restaurants", "#explore", "primary empty-action"),
     );
     list.append(box);
     return;
@@ -979,6 +1178,17 @@ function renderOrders() {
       el("span", "status", prettyStatus(order.status)),
     );
     box.append(top);
+    const stage = orderStages.indexOf(order.status);
+    if (stage >= 0) {
+      const progress = el("ol", "order-progress");
+      progress.setAttribute("aria-label", "Delivery progress");
+      for (const [index, value] of orderStages.entries()) {
+        const step = el("li", index <= stage ? "reached" : "", prettyStatus(value));
+        if (index === stage) step.setAttribute("aria-current", "step");
+        progress.append(step);
+      }
+      box.append(progress);
+    }
     const lines = (order.items || []).map(
       (x) => (x.quantity || 1) + " × " + (x.name || x.dish_name || x.dish_id),
     );
@@ -1001,10 +1211,11 @@ function announceStatus(order) {
       (node) => node.dataset.order === id,
     );
   const node = prior || el("div", "live-order");
-  node.textContent =
+  const text =
     (order.restaurant_name || "Your order") +
     " · " +
     prettyStatus(order.status);
+  node.replaceChildren(el("span", "", text), routeLink("View orders", "#orders", "live-order-link"));
   node.dataset.order = id;
   if (!prior) {
     $("#welcome").hidden = true;
@@ -1062,11 +1273,26 @@ async function loadHistory() {
     throw Error("Reload to get the latest chat revision.");
   $("#messages").replaceChildren();
   $("#welcome").hidden = false;
-  for (const entry of data.messages || []) {
+  let latestTrace;
+  const messages = data.messages || [];
+  for (const [index, entry] of messages.entries()) {
     if (!["assistant", "user"].includes(entry.role)) continue;
     const msg = appendMessage(entry.role, entry.text);
-    if (entry.role === "assistant") addPlayback(msg);
+    if (entry.role === "assistant") {
+      addPlayback(msg);
+      if (Array.isArray(entry.tool_calls)) {
+        for (const call of entry.tool_calls) showTrace(msg, call, false);
+        finishTrace(msg, true);
+      }
+      if (entry.choices) {
+        const revision = data.can_choose && index === messages.length - 1 ? data.revision : undefined;
+        showChoices(msg, entry.choices, revision);
+      }
+      latestTrace = entry.choices ? null : msg.traces;
+    }
   }
+  if (latestTrace) latestTrace.open = true;
+  scrollChat();
   seenRevision = data.revision;
 }
 async function loadSession() {
@@ -1081,22 +1307,48 @@ async function loadSession() {
   ]);
   lifetime.throwIfAborted();
 }
-function nav() {
-  const viewing = location.hash === "#orders";
-  $("#orders").hidden = !viewing;
-  $("#kitchen").hidden = viewing;
+function nav(event) {
+  const route = location.hash;
+  const viewingOrders = route === "#orders";
+  const viewingCart = route === "#cart";
+  const viewingExplore = route === "#explore" || route === "#catalogue";
+  const viewingChat = !viewingOrders && !viewingCart && !viewingExplore;
+  const sidebar = $("#cart-sidebar");
+  const cartParent = $(viewingCart ? "#cart-slot" : "#chat-workspace");
+  if (sidebar.parentElement !== cartParent) {
+    cartParent.append(sidebar);
+    renderCart();
+  }
+  $("#orders").hidden = !viewingOrders;
+  $("#kitchen").hidden = !viewingChat;
+  $("#cart-view").hidden = !viewingCart;
+  $("#explore").hidden = !viewingExplore;
   for (const [id, active] of [
-    ["nav-orders", viewing],
-    ["nav-kitchen", !viewing],
+    ["nav-explore", viewingExplore],
+    ["nav-orders", viewingOrders],
+    ["nav-kitchen", viewingChat],
+    ["header-cart", viewingCart],
   ]) {
     const link = document.getElementById(id);
     link.classList.toggle("active", active);
     if (active) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
-  if (viewing) loadOrders().catch(showRequestError);
+  if (viewingOrders) loadOrders().catch(showRequestError);
+  if (viewingExplore) loadCatalogue();
+  if (route === "#catalogue") requestAnimationFrame(focusCatalogue);
+  else if (event) requestAnimationFrame(() => {
+    window.scrollTo(0, 0);
+    const heading = $("main > section:not([hidden]) h1");
+    heading?.focus({ preventScroll: true });
+  });
+  if (viewingChat) requestAnimationFrame(scrollChat);
 }
 window.addEventListener("hashchange", nav);
+$(".skip").addEventListener("click", (event) => {
+  event.preventDefault();
+  $("#main").focus();
+});
 const SpeechRecognition =
   window.SpeechRecognition || window.webkitSpeechRecognition;
 if (SpeechRecognition) {
@@ -1151,11 +1403,12 @@ if (SpeechRecognition) {
     }
   });
 }
+initCatalogue();
+nav();
 renderCart();
 renderGroup();
 renderProfile();
 renderOrders();
-nav();
 const inviteParams = new URLSearchParams(location.hash.slice(1));
 if (inviteParams.get("invite"))
   joinGroupInvite(inviteParams.get("invite"), location.href).catch(showRequestError);

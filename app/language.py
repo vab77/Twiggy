@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 import unicodedata
 
+from .policy import ALLERGEN_TERMS
+
 CUISINES = {
     "south indian": "South Indian",
     "north indian": "North Indian",
@@ -15,29 +17,6 @@ CUISINES = {
     "desserts": "Desserts",
     "sweet treat": "Desserts",
     "healthy": "Healthy",
-}
-ALLERGENS = {
-    "peanut": "peanut",
-    "peanuts": "peanut",
-    "groundnut": "peanut",
-    "dairy": "dairy",
-    "milk": "dairy",
-    "soy": "soy",
-    "soya": "soy",
-    "gluten": "gluten",
-    "tree nut": "tree_nut",
-    "tree nuts": "tree_nut",
-    "cashew": "tree_nut",
-    "almond": "tree_nut",
-    "shellfish": "shellfish",
-    "egg": "egg",
-    "eggs": "egg",
-    "wheat": "gluten",
-    "walnut": "tree_nut",
-    "cashews": "tree_nut",
-    "shrimp": "shellfish",
-    "prawns": "shellfish",
-    "prawn": "shellfish",
 }
 NUMBERS = {
     "one": 1,
@@ -85,12 +64,13 @@ FILLER = frozenset(
         will want would like love craving have having get find can could you please
         some something food meal lunch dinner breakfast snack dish dishes option
         for of with that which arrives arrive in within min mins minute minutes
-        under below than less at most max maximum budget up to ₹ rs inr rupees
+        under below than less more over fewer at most max maximum budget up to ₹ rs inr rupees
         order ordering under nice and or vegetarian veg vegan non nonveg jain
         eggetarian light mild spicy hot spice not too less healthy
         make it two one three four five six seven eight nine ten do ek
         portions serving servings portion plate plates vegetarian office team
         recommend whatever they their recommends suggest show list safe quick
+        all available any every options choices varieties kinds pick choose
         today delivery deliver delivered get from want without healthy
         kam teekha teekhi tikha chahiye chahie mujhe kuch khana ke andar se
         karo karna kar do lagao jaldi bhejo bhej dena bhai yaar order kijiye
@@ -125,11 +105,13 @@ def price_limit(text: str) -> int | None:
     limits = []
     for prefix, subtract in [
         (r"under|below|less than|cheaper than", 1),
-        (r"up to|within|at most|maximum|max|budget(?: of)?", 0),
+        (r"up to|within|at most|no more than|not over|maximum|max|budget(?: of)?", 0),
     ]:
         for match in re.finditer(r"\b(?:" + prefix + r")\s*" + number, text):
-            if not re.match(r"\s*(?:min\b|mins\b|minutes?\b)", text[match.end() :]):
+            if not re.match(r"\s*-?\s*(?:mins?|minutes?)\b", text[match.end() :]):
                 limits.append(int(match[1].replace(",", "")) - subtract)
+    for match in re.finditer(r"(?:₹|rs\.?|inr)\s*(\d[\d,]*)\s*(?:max(?:imum)?|or less)\b", text):
+        limits.append(int(match[1].replace(",", "")))
     for match in re.finditer(number + r"\s*(?:rupees?\s*)?(?:ke andar|se kam)", text):
         limits.append(int(match[1].replace(",", "")) - int("se kam" in match[0]))
     return min(limits, default=None)
@@ -137,35 +119,45 @@ def price_limit(text: str) -> int | None:
 
 def request(text: str) -> dict:
     text = normalize(text)
-    text = re.sub(r"\bbiryanis\b", "biryani", text)
+    text = re.sub(r"\b(biryani|dosa|idli|paratha|thali|vada|roll|rasmalai)s\b", r"\1", text)
     banned: set[str] = set()
     masked = text
     # Collect comma- or conjunction-separated exclusions as a single clause.
-    alias = "|".join(sorted(ALLERGENS, key=len, reverse=True))
-    group = rf"(?:{alias})\b(?:(?:\s*(?:,|/|\band\b|\bor\b)\s*)(?:{alias})\b)*"
+    alias = "|".join(
+        re.escape(term).replace(r"\ ", "[ -]") for term in sorted(ALLERGEN_TERMS, key=len, reverse=True)
+    )
+    separator = r"(?:,\s*(?:(?:and|or)\s+)?|/|\band\b|\bor\b)"
+    group = rf"(?:{alias})\b(?:\s*{separator}\s*(?:{alias})\b)*"
+    exclusion = (
+        r"without|avoid|no(?!\s+more\s+than\b)|allergic to|allerg(?:y|ies) to|free of|free from|"
+        r"excluding|can't (?:eat|have)|cannot (?:eat|have)"
+    )
     patterns = [
-        rf"\b(?:without|avoid|no|allergic to|allergy to|free of)\s+({group})",
+        rf"\b(?:{exclusion})\s+(?:(?:any|all)\s+)?({group})",
         rf"\b({group})[ -]free\b",
+        rf"\b({group})\s+allerg(?:y|ies)\b",
     ]
     for pattern in patterns:
         for m in re.finditer(pattern, text):
-            banned.update(ALLERGENS[t] for t in re.findall(rf"\b({alias})\b", m[1]))
+            for term in re.findall(rf"\b({alias})\b", m[1]):
+                banned.update(ALLERGEN_TERMS[term.replace("-", " ")])
             masked = masked.replace(m[0], " ")
     req: dict = {"quantity": 1, "allergens": sorted(banned)}
+    nonveg = r"\bnon[ -]?veg(?:etarian)?\b"
     if re.search(r"\bjain\b", text):
         req["diet"] = "jain"
-    elif re.search(r"\bnon[ -]?veg(?:etarian)?\b", text):
-        req["diet"] = "nonveg"
+    elif re.search(r"\b(?:vegetarian|veg)\b", re.sub(nonveg, "", text)):
+        req["diet"] = "veg"
     elif re.search(r"\beggetarian\b", text):
         req["diet"] = "eggetarian"
-    elif re.search(r"\b(?:vegetarian|veg)\b", text) and not re.search(r"non[ -]?veg", text):
-        req["diet"] = "veg"
+    elif re.search(nonveg, text):
+        req["diet"] = "nonveg"
     budget = price_limit(text)
     if budget is not None:
         req["max_total"] = budget
-    eta = re.search(r"(?:(under|less than)\s+)?\b(\d+)\s*[- ]?\s*(?:minutes?|mins?)\b", text)
+    eta = re.findall(r"(?:(under|below|less than|fewer than)\s+)?\b(\d+)\s*[- ]?\s*(?:minutes?|mins?)\b", text)
     if eta:
-        req["max_eta_minutes"] = max(0, int(eta[2]) - int(bool(eta[1])))
+        req["max_eta_minutes"] = min(max(0, int(amount) - bool(strict)) for strict, amount in eta)
     if re.search(r"\b(?:less spicy|not (?:too )?spicy|less spice|mild|light|kam teekha)\b", text):
         req["max_spice"] = 2
     elif re.search(r"\b(?:spicy|hot and spicy|teekha|teekhi|tikha)\b", text):
@@ -190,21 +182,24 @@ def request(text: str) -> dict:
     )
     if count:
         req["quantity"] = quantity(count[1])
-    tokens = re.findall(r"[a-z]+", masked)
+    tokens = re.findall(r"[^\W\d_]+", re.sub(r"\bno more than\b", "", masked))
     dish = [w for w in tokens if w in FOOD]
     if dish:
         req["query"] = " ".join(dish)
     if re.search(
-        r"\b(vegan|halal|kosher|keto|diabetic|celiac|nut[- ]free|no nuts|all nuts|low sodium|lactose|organic|sugar[- ]free)\b",
-        text,
+        r"\b(vegan|halal|kosher|keto|diabetic|celiac|low sodium|organic|sugar[- ]free)\b",
+        masked,
     ):
         req["unsupported"] = True
-    if re.search(r"\b(?:without|allergic to|allergy to|free of|avoid|no)\s+\w+|\b\w+[ -]free\b", masked):
+    unknown_exclusion = re.search(rf"\b(?:{exclusion})\s+\w+", masked)
+    unknown_free_from = re.search(r"\b(?:\w+-free|(?!(?:be|is|are|was|were|for|delivery|s)\b)\w+ free)\b", masked)
+    if unknown_exclusion or unknown_free_from:
         req["unsupported"] = True
     # Reject unrecognised tails in compound allergy lists.
     if any(
         re.search(
-            r"^\s*(?:and|or|/)\s+(?!i\b|under\b|within\b|less\b|spicy\b|mild\b|vegetarian\b|jain\b)\w+",
+            r"^\s*(?:\band\b|\bor\b|,|/)\s*(?!(?:i|order|get|show|find|please|no|"
+            r"without|avoid|under|within|less|spicy|mild|vegetarian|jain)\b)\w+",
             text[m.end() :],
         )
         for pat in patterns

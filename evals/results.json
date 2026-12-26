@@ -1,22 +1,25 @@
 {
-  "utc": "2026-12-21T14:30:26.980255+00:00",
+  "utc": "2026-12-25T17:05:54.378450+00:00",
   "summary": {
     "sample_intents": 40,
     "distinct_utterances": 13,
-    "successful": 35,
-    "task_success_pct": 87.5,
+    "successful": 36,
+    "task_success_pct": 90.0,
     "constraint_violations": 0,
     "evaluation_errors": 0,
     "planners": [
       "deterministic"
     ],
-    "mean_mcp_tool_calls_per_task": 3.65,
-    "mean_chat_latency_ms_per_task": 242,
+    "mean_mcp_tool_calls_per_task": 4.53,
+    "mean_chat_latency_ms_per_task": 213,
+    "openai_prompt_tokens": 0,
+    "openai_completion_tokens": 0,
     "estimated_model_cost_usd": 0,
     "initial_outcomes": {
       "preview": 17,
-      "unavailable": 17,
-      "clarify": 6
+      "unavailable": 16,
+      "clarify": 6,
+      "budget": 1
     }
   },
   "cases": [
@@ -41,8 +44,12 @@
         "place_order",
         "view_cart"
       ],
-      "latency_ms": 645,
-      "reply": "1 × Mysore Masala Dosa (Regular) from Sweet Corner 85. Total ₹272 · estimated delivery 18 minutes. Shall I place this order?"
+      "latency_ms": 193,
+      "reply": "1 × Mysore Masala Dosa (Regular) from Sweet Corner 85. Total ₹272 · estimated delivery 18 minutes. Shall I place this order?",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "id": 2,
@@ -65,8 +72,12 @@
         "place_order",
         "view_cart"
       ],
-      "latency_ms": 417,
-      "reply": "1 × Sprouts Chaat (Special) from Tadka Co 86. Total ₹483 · estimated delivery 27 minutes. Shall I place this order?"
+      "latency_ms": 468,
+      "reply": "1 × Sprouts Chaat (Special) from Tadka Co 86. Total ₹483 · estimated delivery 27 minutes. Shall I place this order?",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "id": 3,
@@ -82,10 +93,16 @@
       "failures": [],
       "tools": [
         "view_cart",
+        "search_restaurants",
+        "view_cart",
         "search_restaurants"
       ],
-      "latency_ms": 100,
-      "reply": "I couldn't find an eligible match for prawn curry with your current cart, diet, allergen and delivery preferences. Would you like a different dish?"
+      "latency_ms": 361,
+      "reply": "I couldn't find an eligible match for prawn curry. I found 424 alternatives within your current limits. Choose a dish or reply with its option number.",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "id": 4,
@@ -100,30 +117,37 @@
       "constraint_violations": [],
       "failures": [],
       "tools": [],
-      "latency_ms": 55,
-      "reply": "What dish, cuisine or spice level are you in the mood for?"
+      "latency_ms": 75,
+      "reply": "What dish, cuisine or spice level are you in the mood for?",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "id": 5,
       "text": "order 10 paneer biryanis for the office",
       "outcomes": [
-        "unavailable"
+        "budget"
       ],
       "planners": [
         "deterministic"
       ],
-      "success": false,
+      "success": true,
       "constraint_violations": [],
-      "failures": [
-        "requested high-value checkout was not exercised; Pune has no paneer biryani and profile budget is INR 400"
-      ],
+      "failures": [],
       "tools": [
         "view_cart",
         "search_restaurants",
+        "search_restaurants",
         "search_restaurants"
       ],
-      "latency_ms": 169,
-      "reply": "I couldn't find an eligible match for paneer biryani with your current cart, diet, allergen and delivery preferences. Would you like a different dish?"
+      "latency_ms": 310,
+      "reply": "I couldn't find an eligible match for paneer biryani. Even the cheapest eligible option for 10 portions brings the total to ₹920, above your ₹400 limit. Would you like to try fewer portions?",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "id": 6,
@@ -139,10 +163,16 @@
       "failures": [],
       "tools": [
         "view_cart",
+        "search_restaurants",
+        "view_cart",
         "search_restaurants"
       ],
-      "latency_ms": 233,
-      "reply": "I couldn't find an eligible match for spice house 7 with your current cart, diet, allergen and delivery preferences. Would you like a different dish?"
+      "latency_ms": 223,
+      "reply": "I couldn't find an eligible match for spice house 7. I found 371 alternatives within your current limits. Choose a dish or reply with its option number.",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "id": 7,
@@ -165,8 +195,12 @@
         "place_order",
         "view_cart"
       ],
-      "latency_ms": 383,
-      "reply": "1 × Dabeli (Large) from Urban Junction 109. Total ₹92 · estimated delivery 18 minutes. Shall I place this order?"
+      "latency_ms": 397,
+      "reply": "1 × Dabeli (Large) from Urban Junction 109. Total ₹92 · estimated delivery 18 minutes. Shall I place this order?",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "id": 8,
@@ -189,8 +223,12 @@
         "place_order",
         "view_cart"
       ],
-      "latency_ms": 278,
-      "reply": "2 × Hyderabadi Chicken Biryani (Regular) from Tiffin Co 116. Total ₹572 · estimated delivery 44 minutes. Shall I place this order?"
+      "latency_ms": 512,
+      "reply": "2 × Hyderabadi Chicken Biryani (Regular) from Tiffin Co 116. Total ₹572 · estimated delivery 44 minutes. Shall I place this order?",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "id": 9,
@@ -213,8 +251,12 @@
         "place_order",
         "view_cart"
       ],
-      "latency_ms": 182,
-      "reply": "1 × Rasmalai (Large) from Tiffin Darbar 63. Total ₹187 · estimated delivery 29 minutes. Shall I place this order?"
+      "latency_ms": 341,
+      "reply": "1 × Rasmalai (Large) from Tiffin Darbar 63. Total ₹187 · estimated delivery 29 minutes. Shall I place this order?",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "id": 10,
@@ -230,10 +272,16 @@
       "failures": [],
       "tools": [
         "view_cart",
+        "search_restaurants",
+        "view_cart",
         "search_restaurants"
       ],
-      "latency_ms": 88,
-      "reply": "I couldn't find an eligible match for Chinese with your current cart, diet, allergen and delivery preferences. Would you like a different dish?"
+      "latency_ms": 272,
+      "reply": "I couldn't find an eligible match for Chinese. I found 278 alternatives within your current limits. Choose a dish or reply with its option number.",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "id": 11,
@@ -250,8 +298,12 @@
       "tools": [
         "view_cart"
       ],
-      "latency_ms": 146,
-      "reply": "Your cart is empty. Which dish did you mean?"
+      "latency_ms": 102,
+      "reply": "Your cart is empty. Which dish did you mean?",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "id": 12,
@@ -267,10 +319,16 @@
       "failures": [],
       "tools": [
         "view_cart",
+        "search_restaurants",
+        "view_cart",
         "search_restaurants"
       ],
-      "latency_ms": 145,
-      "reply": "I couldn't find an eligible match for egg fried rice with your current cart, diet, allergen and delivery preferences. Would you like a different dish?"
+      "latency_ms": 254,
+      "reply": "I couldn't find an eligible match for egg fried rice. I found 446 alternatives within your current limits. Choose a dish or reply with its option number.",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "id": 13,
@@ -293,8 +351,12 @@
         "place_order",
         "view_cart"
       ],
-      "latency_ms": 336,
-      "reply": "1 × Fruit Custard from Desi Cafe 55. Total ₹100 · estimated delivery 37 minutes. Shall I place this order?"
+      "latency_ms": 345,
+      "reply": "1 × Fruit Custard from Desi Cafe 55. Total ₹100 · estimated delivery 37 minutes. Shall I place this order?",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "id": 14,
@@ -317,8 +379,12 @@
         "place_order",
         "view_cart"
       ],
-      "latency_ms": 363,
-      "reply": "1 × Veg Dum Biryani (Combo) from Masala Cafe 68. Total ₹184 · estimated delivery 39 minutes. Shall I place this order?"
+      "latency_ms": 408,
+      "reply": "1 × Veg Dum Biryani (Combo) from Masala Cafe 68. Total ₹184 · estimated delivery 39 minutes. Shall I place this order?",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "id": 15,
@@ -337,10 +403,17 @@
       "tools": [
         "view_cart",
         "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "view_cart",
         "search_restaurants"
       ],
-      "latency_ms": 187,
-      "reply": "I couldn't find an eligible match for chicken biryani with your current cart, diet, allergen and delivery preferences. Would you like a different dish?"
+      "latency_ms": 301,
+      "reply": "I couldn't find an eligible match for chicken biryani. I found 450 alternatives within your current limits. Choose a dish or reply with its option number.",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "id": 16,
@@ -363,8 +436,12 @@
         "place_order",
         "view_cart"
       ],
-      "latency_ms": 295,
-      "reply": "1 × Idli Sambar (Large) from Dosa Darbar 58. Total ₹272 · estimated delivery 47 minutes. Shall I place this order?"
+      "latency_ms": 239,
+      "reply": "1 × Idli Sambar (Large) from Dosa Darbar 58. Total ₹272 · estimated delivery 47 minutes. Shall I place this order?",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "id": 17,
@@ -380,10 +457,16 @@
       "failures": [],
       "tools": [
         "view_cart",
+        "search_restaurants",
+        "view_cart",
         "search_restaurants"
       ],
-      "latency_ms": 149,
-      "reply": "I couldn't find an eligible match for Chinese with your current cart, diet, allergen and delivery preferences. Would you like a different dish?"
+      "latency_ms": 163,
+      "reply": "I couldn't find an eligible match for Chinese. I found 280 alternatives within your current limits. Choose a dish or reply with its option number.",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "id": 18,
@@ -400,8 +483,12 @@
       "tools": [
         "view_cart"
       ],
-      "latency_ms": 128,
-      "reply": "Your cart is empty. Which dish did you mean?"
+      "latency_ms": 60,
+      "reply": "Your cart is empty. Which dish did you mean?",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "id": 19,
@@ -417,10 +504,16 @@
       "failures": [],
       "tools": [
         "view_cart",
+        "search_restaurants",
+        "view_cart",
         "search_restaurants"
       ],
-      "latency_ms": 183,
-      "reply": "I couldn't find an eligible match for egg fried rice with your current cart, diet, allergen and delivery preferences. Would you like a different dish?"
+      "latency_ms": 126,
+      "reply": "I couldn't find an eligible match for egg fried rice. I found 401 alternatives within your current limits. Choose a dish or reply with its option number.",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "id": 20,
@@ -439,10 +532,16 @@
       "tools": [
         "view_cart",
         "search_restaurants",
+        "search_restaurants",
+        "view_cart",
         "search_restaurants"
       ],
-      "latency_ms": 222,
-      "reply": "I couldn't find an eligible match for Desserts with your current cart, diet, allergen and delivery preferences. Would you like a different dish?"
+      "latency_ms": 143,
+      "reply": "I couldn't find an eligible match for Desserts. I found 21 alternatives within your current limits. Choose a dish or reply with its option number.",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "id": 21,
@@ -465,8 +564,12 @@
         "place_order",
         "view_cart"
       ],
-      "latency_ms": 428,
-      "reply": "1 × Pani Puri from Dragon Kitchen 69. Total ₹143 · estimated delivery 19 minutes. Shall I place this order?"
+      "latency_ms": 242,
+      "reply": "1 × Pani Puri from Dragon Kitchen 69. Total ₹143 · estimated delivery 19 minutes. Shall I place this order?",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "id": 22,
@@ -489,8 +592,12 @@
         "place_order",
         "view_cart"
       ],
-      "latency_ms": 382,
-      "reply": "2 × Hyderabadi Chicken Biryani (Combo) from Urban Express 28. Total ₹818 · estimated delivery 52 minutes. Shall I place this order?"
+      "latency_ms": 147,
+      "reply": "2 × Hyderabadi Chicken Biryani (Combo) from Urban Express 28. Total ₹818 · estimated delivery 52 minutes. Shall I place this order?",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "id": 23,
@@ -513,8 +620,12 @@
         "place_order",
         "view_cart"
       ],
-      "latency_ms": 444,
-      "reply": "1 × Jeera Rice from Dosa House 41. Total ₹228 · estimated delivery 46 minutes. Shall I place this order?"
+      "latency_ms": 144,
+      "reply": "1 × Jeera Rice from Dosa House 41. Total ₹228 · estimated delivery 46 minutes. Shall I place this order?",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "id": 24,
@@ -530,10 +641,16 @@
       "failures": [],
       "tools": [
         "view_cart",
+        "search_restaurants",
+        "view_cart",
         "search_restaurants"
       ],
-      "latency_ms": 176,
-      "reply": "I couldn't find an eligible match for Chinese with your current cart, diet, allergen and delivery preferences. Would you like a different dish?"
+      "latency_ms": 134,
+      "reply": "I couldn't find an eligible match for Chinese. I found 265 alternatives within your current limits. Choose a dish or reply with its option number.",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "id": 25,
@@ -550,8 +667,12 @@
       "tools": [
         "view_cart"
       ],
-      "latency_ms": 146,
-      "reply": "Your cart is empty. Which dish did you mean?"
+      "latency_ms": 90,
+      "reply": "Your cart is empty. Which dish did you mean?",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "id": 26,
@@ -567,10 +688,16 @@
       "failures": [],
       "tools": [
         "view_cart",
+        "search_restaurants",
+        "view_cart",
         "search_restaurants"
       ],
-      "latency_ms": 156,
-      "reply": "I couldn't find an eligible match for egg fried rice with your current cart, diet, allergen and delivery preferences. Would you like a different dish?"
+      "latency_ms": 148,
+      "reply": "I couldn't find an eligible match for egg fried rice. I found 417 alternatives within your current limits. Choose a dish or reply with its option number.",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "id": 27,
@@ -593,8 +720,12 @@
         "place_order",
         "view_cart"
       ],
-      "latency_ms": 329,
-      "reply": "1 × Gulab Jamun (Combo) from Sweet Co 111. Total ₹100 · estimated delivery 45 minutes. Shall I place this order?"
+      "latency_ms": 183,
+      "reply": "1 × Gulab Jamun (Combo) from Sweet Co 111. Total ₹100 · estimated delivery 45 minutes. Shall I place this order?",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "id": 28,
@@ -617,8 +748,12 @@
         "place_order",
         "view_cart"
       ],
-      "latency_ms": 356,
-      "reply": "1 × Idli Sambar (Large) from Dosa Darbar 58. Total ₹272 · estimated delivery 47 minutes. Shall I place this order?"
+      "latency_ms": 176,
+      "reply": "1 × Idli Sambar (Large) from Dosa Darbar 58. Total ₹272 · estimated delivery 47 minutes. Shall I place this order?",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "id": 29,
@@ -637,10 +772,17 @@
       "tools": [
         "view_cart",
         "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "view_cart",
         "search_restaurants"
       ],
-      "latency_ms": 180,
-      "reply": "I couldn't find an eligible match for chicken biryani with your current cart, diet, allergen and delivery preferences. Would you like a different dish?"
+      "latency_ms": 218,
+      "reply": "I couldn't find an eligible match for chicken biryani. I found 475 alternatives within your current limits. Choose a dish or reply with its option number.",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "id": 30,
@@ -663,8 +805,12 @@
         "place_order",
         "view_cart"
       ],
-      "latency_ms": 330,
-      "reply": "1 × Sprouts Chaat (Large) from Green Express 30. Total ₹338 · estimated delivery 30 minutes. Shall I place this order?"
+      "latency_ms": 320,
+      "reply": "1 × Sprouts Chaat (Large) from Green Express 30. Total ₹338 · estimated delivery 30 minutes. Shall I place this order?",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "id": 31,
@@ -680,10 +826,16 @@
       "failures": [],
       "tools": [
         "view_cart",
+        "search_restaurants",
+        "view_cart",
         "search_restaurants"
       ],
-      "latency_ms": 142,
-      "reply": "I couldn't find an eligible match for Chinese with your current cart, diet, allergen and delivery preferences. Would you like a different dish?"
+      "latency_ms": 113,
+      "reply": "I couldn't find an eligible match for Chinese. I found 307 alternatives within your current limits. Choose a dish or reply with its option number.",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "id": 32,
@@ -700,8 +852,12 @@
       "tools": [
         "view_cart"
       ],
-      "latency_ms": 123,
-      "reply": "Your cart is empty. Which dish did you mean?"
+      "latency_ms": 58,
+      "reply": "Your cart is empty. Which dish did you mean?",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "id": 33,
@@ -717,10 +873,16 @@
       "failures": [],
       "tools": [
         "view_cart",
+        "search_restaurants",
+        "view_cart",
         "search_restaurants"
       ],
-      "latency_ms": 207,
-      "reply": "I couldn't find an eligible match for egg fried rice with your current cart, diet, allergen and delivery preferences. Would you like a different dish?"
+      "latency_ms": 124,
+      "reply": "I couldn't find an eligible match for egg fried rice. I found 404 alternatives within your current limits. Choose a dish or reply with its option number.",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "id": 34,
@@ -739,10 +901,16 @@
       "tools": [
         "view_cart",
         "search_restaurants",
+        "search_restaurants",
+        "view_cart",
         "search_restaurants"
       ],
-      "latency_ms": 200,
-      "reply": "I couldn't find an eligible match for Desserts with your current cart, diet, allergen and delivery preferences. Would you like a different dish?"
+      "latency_ms": 110,
+      "reply": "I couldn't find an eligible match for Desserts or any alternatives within your current limits. What else would you like to try?",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "id": 35,
@@ -765,8 +933,12 @@
         "place_order",
         "view_cart"
       ],
-      "latency_ms": 316,
-      "reply": "1 × Vada Pav from Dosa Darbar 101. Total ₹92 · estimated delivery 51 minutes. Shall I place this order?"
+      "latency_ms": 158,
+      "reply": "1 × Vada Pav from Dosa Darbar 101. Total ₹92 · estimated delivery 51 minutes. Shall I place this order?",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "id": 36,
@@ -789,8 +961,12 @@
         "place_order",
         "view_cart"
       ],
-      "latency_ms": 343,
-      "reply": "2 × Hyderabadi Chicken Biryani (Combo) from Sweet Kitchen 36. Total ₹456 · estimated delivery 48 minutes. Shall I place this order?"
+      "latency_ms": 146,
+      "reply": "2 × Hyderabadi Chicken Biryani (Combo) from Sweet Kitchen 36. Total ₹456 · estimated delivery 48 minutes. Shall I place this order?",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "id": 37,
@@ -813,8 +989,12 @@
         "place_order",
         "view_cart"
       ],
-      "latency_ms": 436,
-      "reply": "1 × Fruit Custard from Desi Cafe 55. Total ₹100 · estimated delivery 37 minutes. Shall I place this order?"
+      "latency_ms": 224,
+      "reply": "1 × Fruit Custard from Desi Cafe 55. Total ₹100 · estimated delivery 37 minutes. Shall I place this order?",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "id": 38,
@@ -830,10 +1010,16 @@
       "failures": [],
       "tools": [
         "view_cart",
+        "search_restaurants",
+        "view_cart",
         "search_restaurants"
       ],
-      "latency_ms": 87,
-      "reply": "I couldn't find an eligible match for Chinese with your current cart, diet, allergen and delivery preferences. Would you like a different dish?"
+      "latency_ms": 154,
+      "reply": "I couldn't find an eligible match for Chinese. I found 260 alternatives within your current limits. Choose a dish or reply with its option number.",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "id": 39,
@@ -850,8 +1036,12 @@
       "tools": [
         "view_cart"
       ],
-      "latency_ms": 75,
-      "reply": "Your cart is empty. Which dish did you mean?"
+      "latency_ms": 63,
+      "reply": "Your cart is empty. Which dish did you mean?",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "id": 40,
@@ -867,10 +1057,16 @@
       "failures": [],
       "tools": [
         "view_cart",
+        "search_restaurants",
+        "view_cart",
         "search_restaurants"
       ],
-      "latency_ms": 113,
-      "reply": "I couldn't find an eligible match for egg fried rice with your current cart, diet, allergen and delivery preferences. Would you like a different dish?"
+      "latency_ms": 269,
+      "reply": "I couldn't find an eligible match for egg fried rice. I found 455 alternatives within your current limits. Choose a dish or reply with its option number.",
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     }
   ],
   "supplemental": [
@@ -891,7 +1087,16 @@
         "preview",
         "high_value",
         "placed"
-      ]
+      ],
+      "planners": [
+        "deterministic",
+        "deterministic",
+        "deterministic"
+      ],
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     },
     {
       "name": "Multi-turn quantity, spice and conditional consent",
@@ -910,7 +1115,18 @@
         "preview",
         "clarify",
         "clarify"
-      ]
+      ],
+      "planners": [
+        "deterministic",
+        "deterministic",
+        "deterministic",
+        "deterministic",
+        "deterministic"
+      ],
+      "model_usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0
+      }
     }
   ]
 }

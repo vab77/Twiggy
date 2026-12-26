@@ -3,6 +3,7 @@ services:
   app:
     build: .
     restart: unless-stopped
+    stop_grace_period: 30s
     init: true
     read_only: true
     tmpfs:
@@ -14,7 +15,7 @@ services:
       TWIGGY_DB: /var/lib/twiggy/twiggy.sqlite3
       TWIGGY_PUBLIC_ORIGIN: https://${TWIGGY_HOST:?Set TWIGGY_HOST to the public DNS hostname}
       FORWARDED_ALLOW_IPS: 172.29.42.2
-      OPENAI_API_KEY: ${OPENAI_API_KEY:?Set OPENAI_API_KEY in the shell or .env file}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
     volumes:

@@ -1,5 +1,8 @@
 """Official SDK tools, authenticated at the HTTP boundary before dispatch."""
+import logging
 import os
+import sqlite3
+import time
 from typing import Annotated
 from urllib.parse import urlsplit
 
@@ -14,6 +17,7 @@ from .schemas import (Allergens, Amount, Cart, Constraints, Count, Diet, DishId,
                       NewCount, Order, Orders, Preview, Rating, RestaurantId, SearchResult,
                       ShortText, Spice)
 
+log = logging.getLogger("uvicorn.error.twiggy.mcp")
 origin = os.environ.get("TWIGGY_PUBLIC_ORIGIN", "").rstrip("/")
 if origin and (urlsplit(origin).scheme != "https" or not urlsplit(origin).netloc
                or urlsplit(origin).path or urlsplit(origin).query or urlsplit(origin).username):
@@ -38,13 +42,27 @@ write = ToolAnnotations(readOnlyHint=False, openWorldHint=False)
 async def call(fn, **kwargs):
     request = server.get_context().request_context.request
     uid = request.state.uid
+    start = time.monotonic()
+    outcome = "ok"
     if fn in {commerce.add_to_cart, commerce.set_cart_item, commerce.swap_cart_item,
               commerce.view_cart, commerce.preview_order, commerce.place_order}:
         kwargs["group_id"] = request.state.group_id
     try:
         return await run_in_threadpool(fn, uid, **kwargs)
     except commerce.CommerceError as exc:
+        outcome = exc.code
         raise ValueError(f"{exc.code}: {exc.message}") from None
+    except sqlite3.Error as exc:
+        outcome = "storage_unavailable"
+        log.warning("storage_unavailable request_id=%s error=%s", request.state.request_id, type(exc).__name__)
+        raise ValueError("storage_unavailable: Storage is temporarily unavailable. Please try again.") from None
+    except Exception as exc:
+        outcome = "service_error"
+        log.error("mcp_error request_id=%s tool=%s error=%s", request.state.request_id, fn.__name__, type(exc).__name__)
+        raise ValueError("service_error: Twiggy could not complete this tool call.") from None
+    finally:
+        log.info("tool request_id=%s tool=%s outcome=%s elapsed_ms=%d",
+                 request.state.request_id, fn.__name__, outcome, round((time.monotonic() - start) * 1000))
 
 
 @server.tool(annotations=read_only)
@@ -53,9 +71,11 @@ async def search_restaurants(query: ShortText | None = None, cuisine: ShortText 
                              allergens: Allergens | None = None, max_price: Amount | None = None,
                              min_rating: Rating | None = None, max_eta_minutes: Amount | None = None,
                              min_spice: Spice | None = None, max_spice: Spice | None = None,
-                             limit: Annotated[int, Field(ge=1, le=120)] = 20) -> SearchResult:
+                             limit: Annotated[int, Field(ge=1, le=120)] = 20,
+                             include_all_dishes: bool = False) -> SearchResult:
     """Find open restaurants by name, dish or cuisine in your delivery city. Prices are INR per dish.
-    max_eta_minutes is prep plus travel to the user's address. min_rating filters restaurant rating."""
+    max_eta_minutes is prep plus travel to the user's address. min_rating filters restaurant rating.
+    Set include_all_dishes to return every match per restaurant instead of the first three."""
     return await call(commerce.search_restaurants, **locals())
 
 
@@ -100,7 +120,8 @@ async def view_cart() -> Cart:
 
 @server.tool(annotations=write)
 async def preview_order() -> Preview:
-    """Review the cart and mint a five-minute single-use confirmation ID. Show items and total, then ask for consent."""
+    """Review the cart and delivery address, then mint a five-minute single-use confirmation ID.
+    Show the items, total and delivery details before asking for consent."""
     return await call(commerce.preview_order)
 
 

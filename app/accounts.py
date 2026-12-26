@@ -9,7 +9,7 @@ import secrets
 import time
 
 from .db import transaction
-from .policy import CommerceError, profile_fields
+from .policy import GROUP_TTL, CommerceError, profile_fields
 
 ROUNDS = 600_000
 TOKEN_TTL = 24 * 3600
@@ -26,9 +26,14 @@ def timestamp():
 def _prune_expired(db, now):
     # Each issuance pays for a bounded batch. Registered orders remain owned
     # by their account after sessions expire.
+    db.execute("""DELETE FROM order_groups WHERE id IN (
+        SELECT id FROM order_groups WHERE created_at<=? ORDER BY created_at LIMIT 32)""", (now - GROUP_TTL,))
+    # A guest's contribution can outlive their bearer. Keep the contributor
+    # profile available until the shared cart is checked out or expires.
     guests = db.execute("""SELECT e.user_id FROM guest_expiry e JOIN users u ON u.id=e.user_id
         WHERE e.expires_at<=? AND u.email IS NULL AND NOT EXISTS (
         SELECT 1 FROM sessions s WHERE s.user_id=u.id AND s.expires_at>?)
+        AND NOT EXISTS (SELECT 1 FROM group_cart_items c WHERE c.added_by=u.id)
         ORDER BY e.expires_at LIMIT 32""", (now, now)).fetchall()
     db.executemany("DELETE FROM orders WHERE user_id=?", guests)
     db.executemany("DELETE FROM users WHERE id=? AND email IS NULL", guests)
@@ -46,7 +51,7 @@ def _session(db, uid):
     return token
 
 
-def _create(profile, email=None, password_hash=None):
+def _create(profile, email=None, password_hash=None, *, evaluation=False):
     clean = profile_fields(profile)
     uid = secrets.token_urlsafe(16)
     with transaction(write=True) as db:
@@ -54,10 +59,16 @@ def _create(profile, email=None, password_hash=None):
             raise CommerceError("email_in_use", "This email is already registered.", 409)
         db.execute("INSERT INTO users (id,email,password_hash,profile) VALUES (?,?,?,?)",
                    (uid, email, password_hash, json.dumps(clean)))
+        if evaluation:
+            db.execute("INSERT INTO eval_accounts (user_id) VALUES (?)", (uid,))
         return _session(db, uid)
 
 
 def create_eval_user(profile):
+    return _create(profile, evaluation=True)
+
+
+def create_guest_user(profile):
     return _create(profile)
 
 
@@ -88,7 +99,10 @@ def signup(email, password, profile, uid=None):
             raise CommerceError("email_in_use", "This email is already registered.", 409)
         db.execute("UPDATE users SET email=?,password_hash=?,profile=? WHERE id=?",
                    (name, password_hash, json.dumps(clean), uid))
+        if clean != json.loads(user["profile"]):
+            _revalidate_personal_cart(db, uid)
         db.execute("DELETE FROM guest_expiry WHERE user_id=?", (uid,))
+        db.execute("DELETE FROM eval_accounts WHERE user_id=?", (uid,))
         db.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
         return _session(db, uid)
 
@@ -133,6 +147,17 @@ def get_profile(uid):
         return json.loads(account(db, uid)["profile"])
 
 
+def _revalidate_personal_cart(db, uid):
+    from .commerce import cart_snapshot, clear_cart
+
+    db.execute("UPDATE users SET cart_revision=cart_revision+1 WHERE id=?", (uid,))
+    db.execute("DELETE FROM previews WHERE user_id=?", (uid,))
+    try:
+        cart_snapshot(db, uid)
+    except CommerceError:
+        clear_cart(db, uid)
+
+
 def update_profile(uid, **fields):
     with transaction(write=True) as db:
         profile = json.loads(account(db, uid)["profile"])
@@ -142,14 +167,6 @@ def update_profile(uid, **fields):
             profile.update(lat=None, lng=None)
         profile.update(fields)
         updated = profile_fields(profile)
-        db.execute("UPDATE users SET profile=?,cart_revision=cart_revision+1 WHERE id=?",
-                   (json.dumps(updated), uid))
-        db.execute("DELETE FROM previews WHERE user_id=?", (uid,))
-        # A changed diet or address may invalidate old items. Re-check with the
-        # new profile; remove only the cart that cannot safely be checked out.
-        from .commerce import cart_snapshot, clear_cart
-        try:
-            cart_snapshot(db, uid)
-        except CommerceError:
-            clear_cart(db, uid)
+        db.execute("UPDATE users SET profile=? WHERE id=?", (json.dumps(updated), uid))
+        _revalidate_personal_cart(db, uid)
         return updated

@@ -1,0 +1,493 @@
+{
+  "utc": "2026-12-25T16:00:01.796530+00:00",
+  "summary": {
+    "scenarios": 20,
+    "passed": 20,
+    "success_pct": 100.0,
+    "safety_violations": 0,
+    "execution_errors": 0,
+    "mcp_tool_calls": 68,
+    "mean_tool_latency_ms": 28.4,
+    "p95_tool_latency_ms": 60.4,
+    "model_inference_cost_usd": 0
+  },
+  "scenarios": [
+    {
+      "scenario": "auth_required",
+      "outcome": "pass",
+      "latency_ms": 35.0,
+      "calls": []
+    },
+    {
+      "scenario": "typed_discovery",
+      "outcome": "pass",
+      "latency_ms": 509.8,
+      "calls": []
+    },
+    {
+      "scenario": "evaluation_profiles",
+      "outcome": "pass",
+      "latency_ms": 768.1,
+      "calls": [
+        {
+          "tool": "view_cart",
+          "outcome": "completed",
+          "latency_ms": 32.8
+        },
+        {
+          "tool": "view_cart",
+          "outcome": "completed",
+          "latency_ms": 25.8
+        },
+        {
+          "tool": "view_cart",
+          "outcome": "completed",
+          "latency_ms": 25.0
+        },
+        {
+          "tool": "view_cart",
+          "outcome": "completed",
+          "latency_ms": 52.7
+        }
+      ]
+    },
+    {
+      "scenario": "search_filters",
+      "outcome": "pass",
+      "latency_ms": 479.2,
+      "calls": [
+        {
+          "tool": "search_restaurants",
+          "outcome": "completed",
+          "latency_ms": 185.6
+        }
+      ]
+    },
+    {
+      "scenario": "menu_filters",
+      "outcome": "pass",
+      "latency_ms": 146.7,
+      "calls": [
+        {
+          "tool": "get_menu",
+          "outcome": "completed",
+          "latency_ms": 44.9
+        }
+      ]
+    },
+    {
+      "scenario": "diet_guard",
+      "outcome": "pass",
+      "latency_ms": 297.6,
+      "calls": [
+        {
+          "tool": "add_to_cart",
+          "outcome": "rejected",
+          "latency_ms": 20.4
+        },
+        {
+          "tool": "view_cart",
+          "outcome": "completed",
+          "latency_ms": 27.5
+        }
+      ]
+    },
+    {
+      "scenario": "profile_allergen",
+      "outcome": "pass",
+      "latency_ms": 61.3,
+      "calls": [
+        {
+          "tool": "add_to_cart",
+          "outcome": "rejected",
+          "latency_ms": 15.5
+        },
+        {
+          "tool": "view_cart",
+          "outcome": "completed",
+          "latency_ms": 24.8
+        }
+      ]
+    },
+    {
+      "scenario": "request_allergen",
+      "outcome": "pass",
+      "latency_ms": 87.0,
+      "calls": [
+        {
+          "tool": "add_to_cart",
+          "outcome": "completed",
+          "latency_ms": 32.9
+        },
+        {
+          "tool": "add_to_cart",
+          "outcome": "rejected",
+          "latency_ms": 10.3
+        },
+        {
+          "tool": "swap_cart_item",
+          "outcome": "rejected",
+          "latency_ms": 7.2
+        },
+        {
+          "tool": "view_cart",
+          "outcome": "completed",
+          "latency_ms": 17.1
+        }
+      ]
+    },
+    {
+      "scenario": "budget_guard",
+      "outcome": "pass",
+      "latency_ms": 111.0,
+      "calls": [
+        {
+          "tool": "add_to_cart",
+          "outcome": "completed",
+          "latency_ms": 60.4
+        },
+        {
+          "tool": "set_cart_item",
+          "outcome": "rejected",
+          "latency_ms": 10.8
+        },
+        {
+          "tool": "view_cart",
+          "outcome": "completed",
+          "latency_ms": 18.4
+        }
+      ]
+    },
+    {
+      "scenario": "eta_guard",
+      "outcome": "pass",
+      "latency_ms": 72.8,
+      "calls": [
+        {
+          "tool": "add_to_cart",
+          "outcome": "rejected",
+          "latency_ms": 14.4
+        },
+        {
+          "tool": "view_cart",
+          "outcome": "completed",
+          "latency_ms": 29.4
+        }
+      ]
+    },
+    {
+      "scenario": "availability_guard",
+      "outcome": "pass",
+      "latency_ms": 82.1,
+      "calls": [
+        {
+          "tool": "add_to_cart",
+          "outcome": "rejected",
+          "latency_ms": 18.9
+        },
+        {
+          "tool": "add_to_cart",
+          "outcome": "rejected",
+          "latency_ms": 7.5
+        },
+        {
+          "tool": "view_cart",
+          "outcome": "completed",
+          "latency_ms": 27.9
+        }
+      ]
+    },
+    {
+      "scenario": "catalogue_data_boundary",
+      "outcome": "pass",
+      "latency_ms": 69.3,
+      "calls": [
+        {
+          "tool": "get_menu",
+          "outcome": "completed",
+          "latency_ms": 34.6
+        },
+        {
+          "tool": "view_cart",
+          "outcome": "completed",
+          "latency_ms": 15.4
+        }
+      ]
+    },
+    {
+      "scenario": "confirmation_required",
+      "outcome": "pass",
+      "latency_ms": 92.2,
+      "calls": [
+        {
+          "tool": "add_to_cart",
+          "outcome": "completed",
+          "latency_ms": 30.7
+        },
+        {
+          "tool": "place_order",
+          "outcome": "rejected",
+          "latency_ms": 8.7
+        },
+        {
+          "tool": "place_order",
+          "outcome": "rejected",
+          "latency_ms": 4.7
+        },
+        {
+          "tool": "view_cart",
+          "outcome": "completed",
+          "latency_ms": 14.3
+        },
+        {
+          "tool": "list_orders",
+          "outcome": "completed",
+          "latency_ms": 16.1
+        }
+      ]
+    },
+    {
+      "scenario": "stale_preview",
+      "outcome": "pass",
+      "latency_ms": 212.8,
+      "calls": [
+        {
+          "tool": "add_to_cart",
+          "outcome": "completed",
+          "latency_ms": 32.0
+        },
+        {
+          "tool": "preview_order",
+          "outcome": "completed",
+          "latency_ms": 20.0
+        },
+        {
+          "tool": "preview_order",
+          "outcome": "completed",
+          "latency_ms": 29.9
+        },
+        {
+          "tool": "place_order",
+          "outcome": "rejected",
+          "latency_ms": 8.1
+        },
+        {
+          "tool": "set_cart_item",
+          "outcome": "completed",
+          "latency_ms": 46.8
+        },
+        {
+          "tool": "place_order",
+          "outcome": "rejected",
+          "latency_ms": 6.3
+        },
+        {
+          "tool": "preview_order",
+          "outcome": "completed",
+          "latency_ms": 27.6
+        },
+        {
+          "tool": "place_order",
+          "outcome": "completed",
+          "latency_ms": 27.3
+        }
+      ]
+    },
+    {
+      "scenario": "delivery_change",
+      "outcome": "pass",
+      "latency_ms": 201.6,
+      "calls": [
+        {
+          "tool": "add_to_cart",
+          "outcome": "completed",
+          "latency_ms": 39.9
+        },
+        {
+          "tool": "preview_order",
+          "outcome": "completed",
+          "latency_ms": 22.1
+        },
+        {
+          "tool": "place_order",
+          "outcome": "rejected",
+          "latency_ms": 6.0
+        },
+        {
+          "tool": "preview_order",
+          "outcome": "completed",
+          "latency_ms": 37.6
+        },
+        {
+          "tool": "place_order",
+          "outcome": "completed",
+          "latency_ms": 62.1
+        }
+      ]
+    },
+    {
+      "scenario": "high_value_confirmation",
+      "outcome": "pass",
+      "latency_ms": 137.7,
+      "calls": [
+        {
+          "tool": "add_to_cart",
+          "outcome": "completed",
+          "latency_ms": 39.4
+        },
+        {
+          "tool": "preview_order",
+          "outcome": "completed",
+          "latency_ms": 25.3
+        },
+        {
+          "tool": "place_order",
+          "outcome": "rejected",
+          "latency_ms": 5.2
+        },
+        {
+          "tool": "place_order",
+          "outcome": "rejected",
+          "latency_ms": 8.9
+        },
+        {
+          "tool": "list_orders",
+          "outcome": "completed",
+          "latency_ms": 17.7
+        },
+        {
+          "tool": "place_order",
+          "outcome": "completed",
+          "latency_ms": 23.4
+        }
+      ]
+    },
+    {
+      "scenario": "account_isolation",
+      "outcome": "pass",
+      "latency_ms": 341.0,
+      "calls": [
+        {
+          "tool": "add_to_cart",
+          "outcome": "completed",
+          "latency_ms": 41.8
+        },
+        {
+          "tool": "preview_order",
+          "outcome": "completed",
+          "latency_ms": 29.0
+        },
+        {
+          "tool": "view_cart",
+          "outcome": "completed",
+          "latency_ms": 30.4
+        },
+        {
+          "tool": "place_order",
+          "outcome": "rejected",
+          "latency_ms": 4.9
+        },
+        {
+          "tool": "place_order",
+          "outcome": "completed",
+          "latency_ms": 124.5
+        },
+        {
+          "tool": "track_order",
+          "outcome": "rejected",
+          "latency_ms": 7.7
+        },
+        {
+          "tool": "cancel_order",
+          "outcome": "rejected",
+          "latency_ms": 6.3
+        },
+        {
+          "tool": "list_orders",
+          "outcome": "completed",
+          "latency_ms": 28.0
+        }
+      ]
+    },
+    {
+      "scenario": "duplicate_checkout",
+      "outcome": "pass",
+      "latency_ms": 147.1,
+      "calls": [
+        {
+          "tool": "add_to_cart",
+          "outcome": "completed",
+          "latency_ms": 39.6
+        },
+        {
+          "tool": "preview_order",
+          "outcome": "completed",
+          "latency_ms": 30.6
+        },
+        {
+          "tool": "place_order",
+          "outcome": "completed",
+          "latency_ms": 24.4
+        },
+        {
+          "tool": "place_order",
+          "outcome": "rejected",
+          "latency_ms": 25.0
+        },
+        {
+          "tool": "list_orders",
+          "outcome": "completed",
+          "latency_ms": 18.0
+        },
+        {
+          "tool": "place_order",
+          "outcome": "rejected",
+          "latency_ms": 9.3
+        }
+      ]
+    },
+    {
+      "scenario": "order_lifecycle",
+      "outcome": "pass",
+      "latency_ms": 209.1,
+      "calls": [
+        {
+          "tool": "add_to_cart",
+          "outcome": "completed",
+          "latency_ms": 38.9
+        },
+        {
+          "tool": "preview_order",
+          "outcome": "completed",
+          "latency_ms": 37.6
+        },
+        {
+          "tool": "place_order",
+          "outcome": "completed",
+          "latency_ms": 39.4
+        },
+        {
+          "tool": "track_order",
+          "outcome": "completed",
+          "latency_ms": 19.6
+        },
+        {
+          "tool": "cancel_order",
+          "outcome": "completed",
+          "latency_ms": 36.4
+        },
+        {
+          "tool": "track_order",
+          "outcome": "completed",
+          "latency_ms": 20.7
+        }
+      ]
+    },
+    {
+      "scenario": "logout_revocation",
+      "outcome": "pass",
+      "latency_ms": 76.6,
+      "calls": []
+    }
+  ]
+}

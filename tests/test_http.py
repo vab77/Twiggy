@@ -1,6 +1,9 @@
 """Exercise the same auth and SDK transport dispatch paths used by remote clients."""
 import itertools
+import logging
 import secrets
+import sqlite3
+from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
@@ -24,6 +27,7 @@ def auth(client):
     res = client.post("/api/eval/token", json={"diet": "veg", "allergens": ["peanut"],
                                               "city": "Bengaluru", "budget": 500})
     assert res.status_code == 200
+    assert set(res.json()) == {"token"}
     return {"Authorization": "Bearer " + res.json()["token"], "Accept": "application/json, text/event-stream"}
 
 
@@ -53,11 +57,50 @@ def tool(client, headers, name, **arguments):
     return response.json()["result"]
 
 
+def test_health_probes_and_request_id(client, monkeypatch):
+    ready = client.get("/healthz", headers={"X-Request-ID": "client-controlled"})
+    assert ready.status_code == 200 and ready.headers["Cache-Control"] == "no-store"
+    assert UUID(ready.headers["X-Request-ID"]).version == 4
+    monkeypatch.setattr("app.main.catalogue_ready", lambda _db: False)
+    assert client.get("/healthz").status_code == 503
+    assert client.get("/livez").status_code == 200
+
+
+def test_mcp_request_limit_is_per_authenticated_user(client, monkeypatch, caplog):
+    monkeypatch.setattr("app.main.MCP_REQUESTS_PER_MINUTE", 1)
+    caplog.set_level(logging.INFO, logger="uvicorn.error.twiggy")
+    alice, bob = auth(client), auth(client)
+    first = rpc(client, alice, "tools/list", {})
+    denied = rpc(client, alice, "tools/list", {})
+    assert first.status_code == 200 and denied.status_code == 429
+    assert denied.headers["Retry-After"] == "60"
+    assert denied.headers["X-Request-ID"] != first.headers["X-Request-ID"]
+    assert f'request_id={denied.headers["X-Request-ID"]} route=/mcp method=POST status=429' in caplog.text
+    assert rpc(client, bob, "tools/list", {}).status_code == 200
+
+
+def test_storage_errors_are_sanitized_at_rest_and_mcp_boundaries(client, monkeypatch, caplog):
+    def failed_storage(_uid, *, group_id=None):
+        raise sqlite3.OperationalError("private SQLite error detail")
+
+    headers = auth(client)
+    monkeypatch.setattr("app.commerce.get_profile", failed_storage)
+    monkeypatch.setattr("app.commerce.view_cart", failed_storage)
+    rest = client.get("/api/me", headers=headers)
+    assert rest.status_code == 503 and rest.headers["Retry-After"] == "1"
+    assert rest.json()["code"] == "storage_unavailable"
+    assert rest.headers["X-Request-ID"] in caplog.text
+    result = tool(client, headers, "view_cart")
+    assert result["isError"] and "storage_unavailable" in result["content"][0]["text"]
+    assert "private SQLite error detail" not in rest.text + repr(result) + caplog.text
+
+
 def test_remote_tool_contract_and_isolation(client):
-    alice, bob = registered_auth(client), auth(client)
+    alice, bob = auth(client), auth(client)
     assert rpc(client, {}, "tools/list", {}).status_code == 401
     schema = rpc(client, alice, "tools/list", {}).json()["result"]["tools"]
-    assert len(schema) >= 8
+    assert {"search_restaurants", "get_menu", "add_to_cart", "view_cart", "preview_order",
+            "place_order", "track_order", "cancel_order"} <= {t["name"] for t in schema}
     assert all(t["inputSchema"]["type"] == "object" and t["outputSchema"]["properties"] for t in schema)
     assert tool(client, alice, "get_menu", restaurant_id="R001")["structuredContent"]["restaurant"]["id"] == "R001"
     assert tool(client, alice, "add_to_cart", dish_id="D0001")["structuredContent"]["total"] == 343
@@ -69,6 +112,7 @@ def test_remote_tool_contract_and_isolation(client):
     assert order["total"] == 343
     assert tool(client, alice, "place_order", confirmation_id=preview["confirmation_id"])["isError"]
     assert tool(client, bob, "track_order", order_id=order["order_id"])["isError"]
+    assert tool(client, alice, "track_order", order_id=order["order_id"])["structuredContent"]["status"] == "PLACED"
     assert tool(client, alice, "cancel_order", order_id=order["order_id"])["structuredContent"]["status"] == "CANCELLED"
 
 
@@ -86,10 +130,43 @@ def test_rest_filters_profile_and_revocation(client):
     assert client.get("/api/me", headers=headers).status_code == 401
 
 
+def test_full_catalogue_keeps_closed_and_ineligible_dishes_read_only(client):
+    headers = auth(client)
+    listing = client.get("/api/catalogue/restaurants", headers=headers)
+    assert listing.status_code == 200
+    restaurants = listing.json()["restaurants"]
+    assert len(restaurants) == 120 and sum(row["dish_count"] for row in restaurants) == 3000
+    assert sum(not row["is_open"] for row in restaurants) == 9
+    matches = client.get("/api/catalogue/restaurants", headers=headers,
+                         params={"city": "Bengaluru", "query": "Chettinad Chicken"}).json()["restaurants"]
+    assert any(row["id"] == "R001" for row in matches)
+    menu = client.get("/api/catalogue/restaurants/R001/menu", headers=headers).json()
+    assert "description" not in menu["restaurant"]
+    dishes = {dish["id"]: dish for dish in menu["dishes"]}
+    assert len(dishes) == 25
+    assert not dishes["D0001"]["unavailable_reason"]
+    assert "diet" in dishes["D0002"]["unavailable_reason"]
+    assert "peanut" in dishes["D0010"]["unavailable_reason"]
+    closed = client.get("/api/catalogue/restaurants/R013/menu", headers=headers).json()
+    assert closed["restaurant"]["is_open"] is False
+    assert all(dish["unavailable_reason"] and dish["eta_minutes"] is None for dish in closed["dishes"])
+    denied = client.post("/api/cart/items", headers=headers, json={"dish_id": closed["dishes"][0]["id"]})
+    assert denied.json()["code"] == "restaurant_closed"
+    remote = next(row for row in restaurants if row["city"] == "Pune" and row["is_open"])
+    remote_menu = client.get(f"/api/catalogue/restaurants/{remote['id']}/menu", headers=headers).json()
+    assert all(dish["unavailable_reason"] == "Delivery available in Pune." for dish in remote_menu["dishes"])
+    assert client.get("/api/me", headers=headers).json()["city"] == "Bengaluru"
+    assert client.get("/api/cart", headers=headers).json()["items"] == []
+
+
 def test_guest_checkout_requires_signup_and_upgrade_keeps_cart(client):
     from app import commerce
 
-    guest = auth(client)
+    session = client.post("/api/auth/guest", json={
+        "city": "Bengaluru", "diet": "veg", "allergens": ["peanut"], "budget": 500,
+    })
+    assert session.status_code == 200
+    guest = {"Authorization": "Bearer " + session.json()["token"]}
     guest_uid = commerce.authenticate(guest["Authorization"].split(" ")[1])
     assert client.post("/api/cart/items", headers=guest, json={"dish_id": "D0001"}).status_code == 200
     preview = client.post("/api/orders/preview", headers=guest).json()

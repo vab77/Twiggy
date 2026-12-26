@@ -40,13 +40,18 @@ def start(uid, seen_revision=None):
     return lease, state
 
 
-def finish(uid, lease, state, message, reply):
+def finish(uid, lease, state, message, reply, tool_calls=None, choices=None):
     with transaction(write=True) as db:
         row = db.execute("SELECT history FROM conversations WHERE user_id=? AND lease=?", (uid, lease)).fetchone()
         if not row:
             raise CommerceError("turn_expired", "This chat turn expired.", 409)
         history = json.loads(row["history"])
-        history.extend([{"role": "user", "text": message}, {"role": "assistant", "text": reply}])
+        response = {"role": "assistant", "text": reply}
+        if tool_calls is not None:
+            response["tool_calls"] = tool_calls
+        if choices:
+            response["choices"] = choices
+        history.extend([{"role": "user", "text": message}, response])
         revision = secrets.token_hex(16)
         db.execute("UPDATE conversations SET state=?,history=?,revision=?,lease=NULL,expires=0 WHERE user_id=?",
                    (json.dumps(state), json.dumps(history[-40:]), revision, uid))
@@ -58,10 +63,15 @@ def release(uid, lease):
         db.execute("UPDATE conversations SET lease=NULL,expires=0 WHERE user_id=? AND lease=?", (uid, lease))
 
 
-def history(uid):
+def history(uid, group_id=None):
     with transaction() as db:
-        row = db.execute("SELECT history,revision FROM conversations WHERE user_id=?", (uid,)).fetchone()
-    return {"messages": json.loads(row["history"]) if row else [], "revision": row["revision"] if row else ""}
+        row = db.execute("SELECT history,revision,state FROM conversations WHERE user_id=?", (uid,)).fetchone()
+    state = json.loads(row["state"]) if row else {}
+    return {
+        "messages": json.loads(row["history"]) if row else [],
+        "revision": row["revision"] if row else "",
+        "can_choose": state.get("group_id") == group_id and state.get("pending", {}).get("kind") == "choices",
+    }
 
 
 def reset(uid):

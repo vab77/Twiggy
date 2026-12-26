@@ -8,35 +8,44 @@
       name="description"
       content="Find your next meal with Twiggy Genie. Tell Genie your preferences, review your cart, and follow your order."
     />
-    <title>Twiggy Genie · Your kitchen</title>
+    <title>Twiggy Genie · Order with chat</title>
     <link rel="icon" href="/media/mark.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="/style.css" />
-    <script defer src="/app.js"></script>
+    <link rel="stylesheet" href="/style.css?v=3" />
+    <link rel="stylesheet" href="/catalogue.css" />
+    <script defer src="/catalogue.js"></script>
+    <script defer src="/app.js?v=3"></script>
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
     <header class="topbar">
       <div class="topbar-inner">
-        <a href="#kitchen" class="brand" aria-label="Twiggy Genie kitchen"
+        <a href="#kitchen" class="brand" aria-label="Twiggy home"
           ><img src="/media/mark.svg" width="38" height="38" alt="" /><span
             >twiggy<span class="wordmark-dot">.</span></span
           ></a
         >
         <div class="brand-divider"></div>
-        <nav aria-label="Primary">
+        <nav class="main-nav" aria-label="Primary">
           <a
             id="nav-kitchen"
             class="nav-link active"
-            aria-current="page"
             href="#kitchen"
-            ><i data-icon="sparkles"></i>Genie kitchen</a
+            aria-current="page"
+            ><i data-icon="sparkles"></i>Genie chat</a
           >
+          <a id="nav-explore" class="nav-link" href="#explore">
+            <i data-icon="grid"></i>Explore
+          </a>
           <a id="nav-orders" class="nav-link" href="#orders"
-            ><i data-icon="receipt"></i>My orders</a
+            ><i data-icon="receipt"></i>Orders</a
           >
+          <a id="header-cart" class="header-cart" href="#cart" aria-label="View cart, 0 items">
+            <i data-icon="bag"></i><span class="header-cart-label">Cart</span>
+            <span id="header-cart-count" aria-hidden="true">0</span>
+          </a>
         </nav>
         <div class="top-actions">
-          <button id="location-button" class="location">
+          <button id="location-button" class="location" aria-label="Change delivery location">
             <i data-icon="pin"></i><span id="city-label">Bengaluru</span
             ><i data-icon="chevron-down"></i>
           </button>
@@ -51,27 +60,89 @@
         </div>
       </div>
     </header>
-    <main id="main" class="page">
-      <section id="kitchen">
-        <header class="hero">
-          <div class="hero-art" aria-hidden="true"></div>
-          <div class="hero-copy">
-            <div class="hero-kicker"><span></span> TWIGGY GENIE</div>
-            <h1>What are you <em>craving?</em></h1>
-            <p>
-              From a spicy lunch to your usual dinner, tell Genie what sounds
-              good.
-            </p>
+    <main id="main" class="page" tabindex="-1">
+      <section id="explore" aria-label="Food catalogue" hidden>
+        <header class="market-hero">
+          <div class="market-photo" aria-hidden="true"></div>
+          <div class="market-intro">
+            <h1>Find your next <em>favourite.</em></h1>
+            <p>Search by dish or restaurant, or tell Genie what you want to eat.</p>
+            <form id="catalogue-search-form" class="hero-search" role="search" aria-label="Find restaurants and dishes">
+              <label class="catalogue-search">
+                <i data-icon="search"></i>
+                <span class="sr-only">Search restaurants and dishes</span>
+                <input type="search" id="catalogue-search" placeholder="Try dosa or biryani" maxlength="160" />
+              </label>
+              <button class="market-primary" type="submit">Search</button>
+            </form>
+            <div class="market-actions">
+              <a class="market-secondary" href="#kitchen"><i data-icon="sparkles"></i> Ask Genie</a>
+            </div>
           </div>
         </header>
-        <div class="workspace">
+        <section class="cuisine-section" aria-labelledby="cuisine-heading">
+          <div class="market-section-heading">
+            <h2 id="cuisine-heading">Browse by cuisine</h2>
+            <button id="clear-cuisine" class="market-text-button" type="button" hidden>Clear cuisine</button>
+          </div>
+          <div id="cuisine-list" class="cuisine-list"></div>
+        </section>
+        <section id="catalogue" class="catalogue-section" aria-labelledby="restaurant-heading">
+          <div class="market-section-heading">
+            <div>
+              <h2 id="restaurant-heading" tabindex="-1">Restaurants</h2>
+              <p id="catalogue-summary"></p>
+            </div>
+            <button id="reset-catalogue" class="market-text-button" type="button" hidden>Reset filters</button>
+          </div>
+          <div class="catalogue-filters" role="group" aria-label="Restaurant filters">
+            <label class="catalogue-select">
+              <span class="sr-only">Browse city</span>
+              <i data-icon="pin"></i>
+              <select id="browse-city">
+                <option value="delivery">Your delivery city</option>
+                <option value="">All six cities</option>
+                <option>Bengaluru</option><option>Chennai</option><option>Delhi</option>
+                <option>Hyderabad</option><option>Mumbai</option><option>Pune</option>
+              </select>
+            </label>
+            <label class="catalogue-select">
+              <span class="sr-only">Sort restaurants</span>
+              <select id="catalogue-sort">
+                <option value="rating">Top rated</option>
+                <option value="eta">Fastest delivery</option>
+                <option value="price">Lowest menu price</option>
+              </select>
+            </label>
+            <label class="catalogue-check"><input type="checkbox" id="catalogue-open" /> Open now</label>
+          </div>
+          <div id="catalogue-status" class="catalogue-status" role="status"></div>
+          <div id="restaurant-list" class="restaurant-list"></div>
+          <p class="catalogue-footnote">Cuisine photos are illustrative. Orders and delivery are simulated.</p>
+          <details class="photo-credits">
+            <summary>Photo credits</summary>
+            <p>Cuisine photographs are shown at reduced sizes and cropped in the interface.</p>
+            <ul>
+              <li><a href="https://commons.wikimedia.org/wiki/File:Dosa-chutney-sambhar.jpg">Dosa with chutney and sambar</a> by Roland, <a href="https://creativecommons.org/licenses/by/2.0/">CC BY 2.0</a></li>
+              <li><a href="https://commons.wikimedia.org/wiki/File:Paneer_Butter_Masala.jpg">Paneer butter masala</a> by Krishnakerala, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a></li>
+              <li><a href="https://commons.wikimedia.org/wiki/File:Vegetable_Hakka_Noodles.jpg">Vegetable Hakka noodles</a> by Sannidhishetty, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a></li>
+              <li><a href="https://commons.wikimedia.org/wiki/File:Homemade_Pani_Puri_served_with_spiced_tamarind_water.jpg">Homemade pani puri</a> by দিম্পল দাস, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a></li>
+              <li><a href="https://commons.wikimedia.org/wiki/File:Healthy_quinoa_salad_with_dried_fruit.jpg">Quinoa salad</a> by TorbeyCharbel, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></li>
+              <li><a href="https://commons.wikimedia.org/wiki/File:Prawn_Curry.JPG">Prawn curry</a> by Ravirajdayal, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a></li>
+              <li><a href="https://commons.wikimedia.org/wiki/File:Gulaab_Jamoon.jpg">Gulab jamun</a> by FoodPlate, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a></li>
+            </ul>
+          </details>
+        </section>
+      </section>
+      <section id="kitchen" aria-labelledby="chat-heading">
+        <div class="workspace" id="chat-workspace">
           <section class="panel chat-panel" aria-labelledby="chat-heading">
             <header class="panel-head">
               <div class="head-group">
                 <div class="shell-icon dark"><i data-icon="sparkles"></i></div>
                 <div>
-                  <h2 id="chat-heading">Genie chat</h2>
-                  <span class="subhead">Your food ordering assistant</span>
+                  <h1 id="chat-heading" tabindex="-1">Genie chat</h1>
+                  <span class="subhead">Find food, review your cart, and see each MCP tool call.</span>
                 </div>
               </div>
               <button
@@ -86,25 +157,30 @@
             <div id="chat-scroll" class="chat-scroll">
               <div id="welcome" class="welcome">
                 <div class="welcome-title">
-                  <h3>Start with a craving</h3>
-                  <p>Pick an idea or write your own.</p>
+                  <h2>What are you craving?</h2>
+                  <p>Name a dish, a budget, or an ingredient to avoid.</p>
                 </div>
                 <div class="suggestions">
+                  <button class="suggestion suggestion-demo" data-prompt="Show dosas under ₹500, no peanuts">
+                    <span class="food-icon mint"><i data-icon="bag"></i></span>
+                    <span><strong>See dosa options</strong><small>Under ₹500 · No peanuts</small></span>
+                    <i data-icon="arrow-up-right"></i>
+                  </button>
                   <button
                     class="suggestion"
                     data-prompt="Find a vegetarian lunch under ₹300"
                   >
                     <span class="food-icon mint"><i data-icon="leaf"></i></span
-                    ><span>Veg under ₹300</span
+                    ><span><strong>Find a veg lunch</strong><small>Under ₹300</small></span
                     ><i data-icon="arrow-up-right"></i>
                   </button>
                   <button
                     class="suggestion"
-                    data-prompt="Order something spicy"
+                    data-prompt="Show something spicy"
                   >
                     <span class="food-icon peach"
                       ><i data-icon="chilli"></i></span
-                    ><span>Something spicy</span
+                    ><span><strong>Something spicy</strong><small>Find a meal with heat</small></span
                     ><i data-icon="arrow-up-right"></i>
                   </button>
                   <button
@@ -113,19 +189,20 @@
                   >
                     <span class="food-icon yellow"
                       ><i data-icon="timer"></i></span
-                    ><span>Within 30 min</span
+                    ><span><strong>Within 30 minutes</strong><small>Find a quick delivery</small></span
                     ><i data-icon="arrow-up-right"></i>
                   </button>
                 </div>
+                <details id="context-suggestions" class="context-suggestions" hidden>
+                  <summary id="context-title"></summary>
+                  <div class="context-tools">
+                    <small id="context-condition"></small>
+                    <button id="context-refresh" class="round-action" type="button" title="Refresh suggestions" aria-label="Refresh suggestions"><i data-icon="activity"></i></button>
+                  </div>
+                  <div id="context-list" class="context-list"></div>
+                  <small class="context-source">Approximate location · Weather by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a></small>
+                </details>
               </div>
-              <section id="context-suggestions" class="context-suggestions" hidden>
-                <div class="context-heading">
-                  <div><small id="context-condition"></small><h3 id="context-title"></h3></div>
-                  <button id="context-refresh" class="round-action" type="button" title="Refresh suggestions" aria-label="Refresh suggestions"><i data-icon="sparkles"></i></button>
-                </div>
-                <div id="context-list" class="context-list"></div>
-                <small class="context-source">Approximate location · Weather by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a></small>
-              </section>
               <div
                 id="messages"
                 role="log"
@@ -140,7 +217,7 @@
                   id="message"
                   rows="1"
                   maxlength="2000"
-                  placeholder="Message Genie…"
+                  placeholder="Ask Genie…"
                 ></textarea>
                 <select id="voice-language" class="voice-language" aria-label="Voice language" title="Voice language">
                   <option value="en-IN">EN</option>
@@ -172,7 +249,7 @@
               >
             </form>
           </section>
-          <aside class="sidebar">
+          <aside class="sidebar" id="cart-sidebar">
             <section class="panel bag-panel" aria-labelledby="bag-heading">
               <header class="panel-head">
                 <div class="head-group">
@@ -182,10 +259,10 @@
                 <span class="count" id="bag-count">0 items</span>
               </header>
               <div id="group-status" class="group-status" hidden></div>
+              <div id="cart-content" aria-live="polite"></div>
               <button id="group-button" class="group-button" type="button">
                 <i data-icon="users"></i><span>Start a group order</span>
               </button>
-              <div id="cart-content" aria-live="polite"></div>
             </section>
             <button class="prefs-card" id="profile-button">
               <div class="shell-icon pale"><i data-icon="sliders"></i></div>
@@ -199,15 +276,48 @@
           </aside>
         </div>
       </section>
-      <section id="orders" hidden>
+      <section id="cart-view" class="cart-view" aria-labelledby="cart-title" hidden>
         <div class="section-title">
-          <div class="hero-kicker"><span></span>ORDER HISTORY</div>
-          <h1>My <em>orders</em></h1>
+          <a href="#explore" class="back-link"><i data-icon="arrow-left"></i> Keep browsing</a>
+          <h1 id="cart-title" tabindex="-1">Review your <em>cart</em></h1>
+          <p>Check quantities here. Genie will show the total and ask for your approval.</p>
+        </div>
+        <div id="cart-slot"></div>
+      </section>
+      <section id="orders" aria-labelledby="orders-title" hidden>
+        <div class="section-title">
+          <h1 id="orders-title" tabindex="-1">My <em>orders</em></h1>
           <p>Your recent meals and live delivery updates.</p>
         </div>
         <div id="order-list" aria-live="polite"></div>
       </section>
     </main>
+
+    <dialog id="menu-dialog" class="restaurant-dialog" aria-labelledby="menu-heading">
+      <header class="menu-header">
+        <div class="menu-photo" id="menu-photo" aria-hidden="true"></div>
+        <button type="button" class="round-action close-dialog" aria-label="Close menu"><i data-icon="x"></i></button>
+        <div class="menu-identity">
+          <p id="menu-meta"></p>
+          <h2 id="menu-heading">Restaurant menu</h2>
+        </div>
+      </header>
+      <div class="menu-body">
+        <div id="menu-notice" class="menu-notice" role="status" hidden></div>
+        <label class="catalogue-search" id="menu-search-field" hidden>
+          <i data-icon="search"></i><span class="sr-only">Search this menu</span>
+          <input type="search" id="menu-search" placeholder="Find a dish on this menu" maxlength="160" />
+        </label>
+        <div id="menu-items"></div>
+      </div>
+      <footer class="menu-footer">
+        <div class="menu-cart-copy">
+          <span id="menu-cart-summary"></span>
+          <span id="menu-feedback" role="status"></span>
+        </div>
+        <a class="market-primary" id="menu-view-cart" href="#cart"><i data-icon="bag"></i> View cart</a>
+      </footer>
+    </dialog>
 
     <dialog id="profile-dialog">
       <form id="profile-form">

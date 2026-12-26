@@ -58,7 +58,7 @@ class CommerceTest(unittest.TestCase):
         self.error("email_in_use", shop.signup, "OWNER@example.test", "ten-characters", {})
 
     def test_guest_must_register_and_signup_preserves_checkout(self):
-        guest_uid = self.user()
+        guest_uid = shop.authenticate(shop.create_guest_user({"city": "Bengaluru", "diet": "veg"}))
         shop.add_to_cart(guest_uid, "D0001")
         preview = shop.preview_order(guest_uid)
         self.error("account_required", shop.place_order, guest_uid, preview["confirmation_id"])
@@ -69,6 +69,15 @@ class CommerceTest(unittest.TestCase):
         self.assertEqual(343, shop.view_cart(guest_uid)["total"])
         order = shop.place_order(guest_uid, preview["confirmation_id"])
         self.assertEqual(343, order["total"])
+
+    def test_guest_upgrade_revalidates_previews_and_diet(self):
+        guest_uid = shop.authenticate(shop.create_guest_user({"city": "Bengaluru", "diet": "veg"}))
+        shop.add_to_cart(guest_uid, "D0010")
+        token = shop.preview_order(guest_uid)["confirmation_id"]
+        shop.signup("strict-upgrade@example.test", "valid-password-123",
+                    {"city": "Bengaluru", "diet": "veg", "allergens": ["peanut"]}, uid=guest_uid)
+        self.assertEqual([], shop.view_cart(guest_uid)["items"])
+        self.error("invalid_confirmation", shop.place_order, guest_uid, token)
 
     def test_request_allergen_budget_and_diet_enforced_after_first_turn(self):
         shop.add_to_cart(self.uid, "D0001", constraints={"max_total": 700, "allergens": ["peanuts"]})
@@ -92,6 +101,17 @@ class CommerceTest(unittest.TestCase):
         self.error("diet_conflict", shop.add_to_cart, uid, "D0001")
         self.error("allergen_conflict", shop.add_to_cart, uid, "D0003")
         self.error("unsupported_allergen", self.user, allergens=["unknown ingredient"])
+
+    def test_incomplete_catalogue_labels_make_a_dish_unorderable(self):
+        with db.transaction(write=True) as conn:
+            original = conn.execute("SELECT allergens FROM dishes WHERE id='D0001'").fetchone()["allergens"]
+            conn.execute("UPDATE dishes SET allergens='[\"unverified\"]' WHERE id='D0001'")
+        try:
+            self.error("unverified_dish", shop.add_to_cart, self.uid, "D0001")
+            self.assertFalse(shop.view_cart(self.uid)["items"])
+        finally:
+            with db.transaction(write=True) as conn:
+                conn.execute("UPDATE dishes SET allergens=? WHERE id='D0001'", (original,))
 
     def test_search_and_eta(self):
         shop.update_profile(self.uid, lat=13.04221, lng=77.61355)
@@ -149,6 +169,7 @@ class CommerceTest(unittest.TestCase):
         shop.add_to_cart(persistent, "D0001")
         shop.place_order(persistent, shop.preview_order(persistent)["confirmation_id"])
         shop.add_to_cart(self.uid, "D0001")
+        shop.place_order(self.uid, shop.preview_order(self.uid)["confirmation_id"])
         with patch("app.accounts.timestamp", return_value=shop.timestamp() + 86401):
             self.user()
         self.assertEqual(1, len(shop.list_orders(persistent)["orders"]))
@@ -196,6 +217,56 @@ class CommerceTest(unittest.TestCase):
         self.assertEqual([], shop.list_orders(friend)["orders"])
         shop.close_group(host, group_id)
         self.error("group_not_found", shop.group_summary, friend, group_id)
+
+    def test_group_updates_validate_the_member_adding_portions(self):
+        host = self.registered_user(diet="nonveg")
+        invite = shop.create_group(host)
+        group_id = invite["group_id"]
+        friend = self.user(diet="veg", allergens=["peanut"], budget=500)
+        shop.join_group(friend, invite["invite_token"])
+        for dish_id in ("D0001", "D0002", "D0010"):
+            shop.add_to_cart(host, dish_id, group_id=group_id)
+        before = shop.view_cart(host, group_id)
+        self.error("allergen_conflict", shop.add_to_cart, friend, "D0010", group_id=group_id)
+        self.error("diet_conflict", shop.set_cart_item, friend, "D0002", 2, group_id=group_id)
+        self.error("allergen_conflict", shop.swap_cart_item, friend, "D0001", "D0010", group_id=group_id)
+        self.error("budget_exceeded", shop.add_to_cart, friend, "D0001", 2, group_id=group_id)
+        self.assertEqual(before, shop.view_cart(host, group_id))
+        self.assertEqual(before["total"] + 343, shop.add_to_cart(friend, "D0001", group_id=group_id)["total"])
+
+    def test_group_address_change_requires_a_fresh_preview_and_approval(self):
+        host = self.registered_user(budget=4000, address="Old address")
+        group_id = shop.create_group(host)["group_id"]
+        shop.add_to_cart(host, "D0001", 6, group_id=group_id)
+        old = shop.preview_order(host, group_id)
+        self.assertEqual("Old address", old["delivery_address"]["address"])
+        self.error("high_value_confirmation_required", shop.place_order, host, old["confirmation_id"],
+                   group_id=group_id)
+        shop.update_profile(host, address="New address")
+        self.error("stale_confirmation", shop.place_order, host, old["confirmation_id"], True,
+                   group_id=group_id)
+        self.assertEqual([], shop.list_orders(host)["orders"])
+        fresh = shop.preview_order(host, group_id)["confirmation_id"]
+        self.error("high_value_not_armed", shop.place_order, host, fresh, True, group_id=group_id)
+        self.error("high_value_confirmation_required", shop.place_order, host, fresh, group_id=group_id)
+        order = shop.place_order(host, fresh, True, group_id=group_id)
+        self.assertEqual("New address", order["delivery_address"]["address"])
+
+    def test_expired_guest_contribution_does_not_block_new_sessions(self):
+        host = self.registered_user()
+        invite = shop.create_group(host)
+        guest = self.user()
+        group_id = invite["group_id"]
+        shop.join_group(guest, invite["invite_token"])
+        shop.add_to_cart(guest, "D0001", group_id=group_id)
+        with db.transaction(write=True) as conn:
+            conn.execute("UPDATE sessions SET expires_at=0 WHERE user_id=?", (guest,))
+            conn.execute("UPDATE guest_expiry SET expires_at=0 WHERE user_id=?", (guest,))
+        self.user()
+        self.assertEqual(343, shop.view_cart(host, group_id)["total"])
+        shop.close_group(host, group_id)
+        self.user()
+        self.error("unauthorized", shop.get_profile, guest)
 
     def test_group_city_and_expiry_are_enforced(self):
         host = self.registered_user()
